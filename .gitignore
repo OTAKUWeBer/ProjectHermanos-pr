@@ -1,0 +1,20 @@
+__pycache__/
+*.pyc
+*.pyo
+*.apk
+*.obb
+*.log
+*.txt
+
+Server/config/*.sqlite*
+Server/logs/
+
+Analysis/*
+!Analysis/il2cppdump/
+Analysis/il2cppdump/*
+!Analysis/il2cppdump/dump.cs
+
+/Client/
+/Tools/
+/ff 1.37/
+/incase/

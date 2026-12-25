@@ -1,0 +1,6 @@
+{
+  "serverUrl": "http://127.0.0.1:18788/",
+  "region": "ASIA",
+  "skipVersionCheck": true,
+  "skipResourceDownload": true
+}

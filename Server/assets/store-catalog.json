@@ -1,0 +1,4 @@
+{
+  "comment": "Use only item IDs present in this client build's bundled item definitions.",
+  "items": []
+}
