@@ -1,128 +1,58 @@
+from dataclasses import dataclass
 import random
 
+
+@dataclass(frozen=True)
+class Difficulty:
+    accuracy: float
+    headshot: float
+    reaction: float
+    aim_time: float
+    turn_rate: float
+    view_range: float
+    memory: float
+    burst: tuple[int, int]
+    pause: tuple[float, float]
+    cover: float
+    gloo: float
+    grenade: float
+    rotate_margin: float
+    levels: tuple[int, int]
+
+
+@dataclass(frozen=True)
+class Personality:
+    engage_min: float
+    engage_max: float
+    heal_ratio: float
+    push: float
+    weapon_bias: dict[str, float]
+
+
 DIFFICULTIES = {
-    "rookie": {
-        "cd": (0.8, 1.4),
-        "hit_human": 0.22,
-        "hit_bot": 0.35,
-        "headshot": 0.08,
-        "burst": (3, 5),
-        "shot_dt": (0.15, 0.22),
-        "gloo_chance": 0.0,
-        "grenade_chance": 0.08,
-        "cover_chance": 0.20,
-        "emote_chance": 0.0,
-        "medkits": 1,
-        "gloo_walls": 0,
-        "grenades": 0,
-        "levels": (5, 18),
-    },
-    "normal": {
-        "cd": (0.55, 1.0),
-        "hit_human": 0.32,
-        "hit_bot": 0.48,
-        "headshot": 0.14,
-        "burst": (4, 6),
-        "shot_dt": (0.12, 0.18),
-        "gloo_chance": 0.25,
-        "grenade_chance": 0.22,
-        "cover_chance": 0.45,
-        "emote_chance": 0.0,
-        "medkits": 2,
-        "gloo_walls": 1,
-        "grenades": 1,
-        "levels": (16, 38),
-    },
-    "veteran": {
-        "cd": (0.35, 0.75),
-        "hit_human": 0.42,
-        "hit_bot": 0.60,
-        "headshot": 0.20,
-        "burst": (4, 7),
-        "shot_dt": (0.10, 0.15),
-        "gloo_chance": 0.55,
-        "grenade_chance": 0.35,
-        "cover_chance": 0.72,
-        "emote_chance": 0.0,
-        "medkits": 3,
-        "gloo_walls": 2,
-        "grenades": 2,
-        "levels": (34, 58),
-    },
-    "pro": {
-        "cd": (0.20, 0.50),
-        "hit_human": 0.52,
-        "hit_bot": 0.72,
-        "headshot": 0.28,
-        "burst": (5, 8),
-        "shot_dt": (0.08, 0.13),
-        "gloo_chance": 0.85,
-        "grenade_chance": 0.55,
-        "cover_chance": 0.90,
-        "emote_chance": 0.0,
-        "medkits": 4,
-        "gloo_walls": 3,
-        "grenades": 3,
-        "levels": (52, 78),
-    },
+    "rookie": Difficulty(0.34, 0.015, 1.0, 1.5, 240.0, 75.0, 5.0, (3, 5), (0.7, 1.3), 0.25, 0.15, 0.10, 8.0, (5, 18)),
+    "normal": Difficulty(0.46, 0.030, 0.65, 1.0, 360.0, 100.0, 8.0, (4, 7), (0.45, 0.9), 0.50, 0.45, 0.25, 18.0, (16, 38)),
+    "veteran": Difficulty(0.58, 0.055, 0.42, 0.7, 480.0, 125.0, 11.0, (5, 9), (0.3, 0.6), 0.72, 0.75, 0.40, 28.0, (34, 58)),
+    "pro": Difficulty(0.70, 0.085, 0.27, 0.45, 620.0, 150.0, 14.0, (6, 11), (0.2, 0.4), 0.88, 0.95, 0.60, 38.0, (52, 78)),
 }
 
-DIFFICULTY_WEIGHTS = [
-    ("rookie", 15),
-    ("normal", 40),
-    ("veteran", 30),
-    ("pro", 15),
-]
+DIFFICULTY_WEIGHTS = {"rookie": 20, "normal": 40, "veteran": 27, "pro": 13}
 
 PERSONALITIES = {
-    "rusher": {
-        "engage_min": 8.0,
-        "engage_max": 42.0,
-        "strafe_spd": 3.8,
-        "heal_hp": 75,
-        "rescue_range": 48.0,
-    },
-    "tactical": {
-        "engage_min": 14.0,
-        "engage_max": 52.0,
-        "strafe_spd": 3.0,
-        "heal_hp": 115,
-        "rescue_range": 60.0,
-    },
-    "sniper": {
-        "engage_min": 24.0,
-        "engage_max": 68.0,
-        "strafe_spd": 2.4,
-        "heal_hp": 120,
-        "rescue_range": 45.0,
-    },
-    "medic_support": {
-        "engage_min": 12.0,
-        "engage_max": 46.0,
-        "strafe_spd": 2.8,
-        "heal_hp": 110,
-        "rescue_range": 95.0,
-    },
-    "looter": {
-        "engage_min": 14.0,
-        "engage_max": 44.0,
-        "strafe_spd": 2.7,
-        "heal_hp": 100,
-        "rescue_range": 55.0,
-    },
+    "rusher": Personality(4.0, 32.0, 0.35, 0.70, {"smg": 1.3, "shotgun": 1.35, "sniper": 0.6}),
+    "tactical": Personality(12.0, 60.0, 0.50, 0.35, {"rifle": 1.15}),
+    "sniper": Personality(28.0, 95.0, 0.55, 0.10, {"sniper": 1.5, "shotgun": 0.6}),
+    "medic_support": Personality(12.0, 50.0, 0.55, 0.20, {"smg": 1.1}),
+    "looter": Personality(10.0, 45.0, 0.60, 0.15, {}),
 }
-
-PERSONALITY_NAMES = list(PERSONALITIES.keys())
 
 
 def pick_difficulty() -> str:
-    names = [k for k, _ in DIFFICULTY_WEIGHTS]
-    weights = [w for _, w in DIFFICULTY_WEIGHTS]
-    return random.choices(names, weights=weights, k=1)[0]
+    return random.choices(list(DIFFICULTY_WEIGHTS), list(DIFFICULTY_WEIGHTS.values()))[0]
 
 
 def pick_personality() -> str:
-    return random.choice(PERSONALITY_NAMES)
+    return random.choice(list(PERSONALITIES))
 
 
 def _pick_from_tier(pool: list[int], tier: str) -> int:
