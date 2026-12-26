@@ -30,7 +30,7 @@ A self-hosted private server, side-by-side Android client (`com.freefire.project
 ## Requirements
 
 - **Server**: Python 3.10+ (`pycryptodome` required for `Decryptor/decrypt_obb.py`)
-- **APK Patcher**: Java JDK (both `java` and `jarsigner` in `PATH` or `JAVA_HOME`)
+- **APK Patcher**: Python 3.10+ and Java JDK (`java` and `jarsigner` in `PATH` or `JAVA_HOME`). On **Android Termux**, also install native `aapt2` (`pkg install python openjdk-21 which aapt2 -y`) so Apktool uses Termux's ARM64 `aapt2` instead of its bundled binary.
 - **Client**: Android device or emulator (e.g., Nox, BlueStacks, LDPlayer)
 
 ---
@@ -72,9 +72,29 @@ python Patcher/patch.py --apk freefire-projecthermanos.apk --host YOUR_IP_OR_DOM
 
 The patcher automatically:
 
-1. Unpacks the APK using `Patcher/tools/apktool_2.12.1.jar`.
-2. Updates `assets/localConfig.json` (`18788`), `SDKConstants.smali` (`18787`), and `ServerProtocol.smali` (`18787`) to use your host.
-3. Rebuilds, signs with `Patcher/keys/freefire-local-guest.p12`, and verifies the APK signature.
+1. Detects your platform (Windows, Linux, macOS, or Android Termux) and selects native `aapt2`/`aapt` when available (required on Termux).
+2. Unpacks the APK using `Patcher/tools/apktool_2.12.1.jar`.
+3. Updates `assets/localConfig.json` (`18788`), `SDKConstants.smali` (`18787`), and `ServerProtocol.smali` (`18787`) to use your host.
+4. Ensures both `x86` and `armeabi-v7a` `libil2cpp.so` include the Project Hermanos login screen patches and High FPS setting unlock.
+5. Rebuilds, signs with `Patcher/keys/freefire-local-guest.p12`, and verifies the APK signature.
+
+Optional flags: `--out`, `--aapt2`, `--java`, `--jarsigner`, `--keystore`, `--alias`, `--skip-binary-patch`, `--keep-temp`, `--verbose`.
+
+### Patching on Android (Termux)
+
+Install dependencies in Termux first:
+
+```bash
+pkg update && pkg upgrade -y
+pkg install python git openjdk-21 which aapt2 -y
+termux-setup-storage
+```
+
+Then run the patcher as normal:
+
+```bash
+python Patcher/patch.py --apk ~/storage/downloads/freefire-projecthermanos.apk --host YOUR_IP_OR_DOMAIN --out ~/storage/downloads/freefire-patched.apk
+```
 
 Note: Unpacking, rebuilding, and signing the APK (~760 MB with embedded OBB) takes several minutes depending on your CPU.
 

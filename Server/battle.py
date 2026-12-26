@@ -2290,69 +2290,58 @@ class MatchRoom:
 
         cid = 0
         for spot_idx, (gx, gy, gz) in enumerate(selected_spots):
-            cid += 1
-            cpos = (gx, gy, gz)
             in_house = spot_idx < house_spot_count
-            wid = random.choice(w_rare if random.random() < 0.25 else w_pool)
-            w_meta = WEAPON_META.get(wid, ("gun", 30, 201, 25))
-            u1 = self._alloc_uid()
-            self.pickups[u1] = PickupItem(u1, wid, 1, cpos, CONTAINER_NORMAL, cid, w_meta[1])
-            if w_meta[2] > 0 and (not self.cfg.valid_pickup_ids or w_meta[2] in self.cfg.valid_pickup_ids):
-                u2 = self._alloc_uid()
-                ammo_cnt = 15 if w_meta[2] in (203, 204, 207) else 60
-                self.pickups[u2] = PickupItem(u2, w_meta[2], ammo_cnt, cpos, CONTAINER_NORMAL, cid, 0)
-                if in_house and random.random() < 0.65:
-                    u2b = self._alloc_uid()
-                    extra_ammo = 10 if w_meta[2] in (203, 204, 207) else 30
-                    self.pickups[u2b] = PickupItem(u2b, w_meta[2], extra_ammo, cpos, CONTAINER_NORMAL, cid, 0)
-            if in_house and random.random() < 0.35:
-                wid2 = random.choice(w_pool)
-                w_meta2 = WEAPON_META.get(wid2, ("gun", 30, 201, 25))
-                u1b = self._alloc_uid()
-                self.pickups[u1b] = PickupItem(u1b, wid2, 1, cpos, CONTAINER_NORMAL, cid, w_meta2[1])
-                if w_meta2[2] > 0 and (not self.cfg.valid_pickup_ids or w_meta2[2] in self.cfg.valid_pickup_ids):
-                    u2c = self._alloc_uid()
-                    ammo_cnt2 = 15 if w_meta2[2] in (203, 204, 207) else 45
-                    self.pickups[u2c] = PickupItem(u2c, w_meta2[2], ammo_cnt2, cpos, CONTAINER_NORMAL, cid, 0)
-            u3 = self._alloc_uid()
-            did3 = random.choice(e_pool if random.random() < 0.55 else c_pool)
-            self.pickups[u3] = PickupItem(
-                u3,
-                did3,
-                1,
-                cpos,
-                CONTAINER_NORMAL,
-                cid,
-                EQUIPMENT_DURABILITY.get(did3, 0),
-            )
-            u4 = self._alloc_uid()
-            if self.spec["is_speed"]:
-                did4 = random.choice(s_pool)
-                cnt4 = 1
-            else:
-                roll4 = random.random()
-                if roll4 < 0.32 and g_pool:
-                    did4 = g_pool[0]
-                    cnt4 = random.randint(1, 2)
-                elif roll4 < 0.68 and t_pool:
-                    did4 = random.choice(t_pool)
-                    cnt4 = random.randint(1, 2)
-                else:
-                    did4 = random.choice(a_pool)
-                    cnt4 = 1
-            self.pickups[u4] = PickupItem(u4, did4, cnt4, cpos, CONTAINER_NORMAL, cid, 0)
-            if in_house or random.random() < 0.45:
-                u5 = self._alloc_uid()
-                did5 = random.choice(a_pool if random.random() < 0.65 else e_pool)
-                self.pickups[u5] = PickupItem(
-                    u5,
-                    did5,
+            sub_offsets = [(0.0, 0.0), (1.35, 0.65), (-1.15, 1.15)] if in_house else [(0.0, 0.0)]
+            for ox, oz in sub_offsets:
+                cid += 1
+                cpos = (gx + ox, gy, gz + oz)
+                wid = random.choice(w_rare if random.random() < 0.28 else w_pool)
+                w_meta = WEAPON_META.get(wid, ("gun", 30, 201, 25))
+                u1 = self._alloc_uid()
+                self.pickups[u1] = PickupItem(u1, wid, 1, cpos, CONTAINER_NORMAL, cid, w_meta[1])
+                if w_meta[2] > 0 and (not self.cfg.valid_pickup_ids or w_meta[2] in self.cfg.valid_pickup_ids):
+                    u2 = self._alloc_uid()
+                    ammo_cnt = 15 if w_meta[2] in (203, 204, 207) else 60
+                    self.pickups[u2] = PickupItem(u2, w_meta[2], ammo_cnt, cpos, CONTAINER_NORMAL, cid, 0)
+                u3 = self._alloc_uid()
+                did3 = random.choice(e_pool if random.random() < 0.55 else c_pool)
+                self.pickups[u3] = PickupItem(
+                    u3,
+                    did3,
                     1,
                     cpos,
                     CONTAINER_NORMAL,
                     cid,
-                    EQUIPMENT_DURABILITY.get(did5, 0),
+                    EQUIPMENT_DURABILITY.get(did3, 0),
                 )
+                u4 = self._alloc_uid()
+                if self.spec["is_speed"]:
+                    did4 = random.choice(s_pool)
+                    cnt4 = 1
+                else:
+                    roll4 = random.random()
+                    if roll4 < 0.32 and g_pool:
+                        did4 = g_pool[0]
+                        cnt4 = random.randint(1, 2)
+                    elif roll4 < 0.68 and t_pool:
+                        did4 = random.choice(t_pool)
+                        cnt4 = random.randint(1, 2)
+                    else:
+                        did4 = random.choice(a_pool)
+                        cnt4 = 1
+                self.pickups[u4] = PickupItem(u4, did4, cnt4, cpos, CONTAINER_NORMAL, cid, 0)
+                if in_house or random.random() < 0.45:
+                    u5 = self._alloc_uid()
+                    did5 = random.choice(a_pool if random.random() < 0.65 else e_pool)
+                    self.pickups[u5] = PickupItem(
+                        u5,
+                        did5,
+                        1,
+                        cpos,
+                        CONTAINER_NORMAL,
+                        cid,
+                        EQUIPMENT_DURABILITY.get(did5, 0),
+                    )
 
         if m_pool and not self.spec["is_speed"]:
             mush_cap = 26 if is_rush_mode else (36 if is_azores else 54)
@@ -3079,7 +3068,7 @@ class MatchRoom:
                 cw = BinWriter()
                 cw.u32(human.player_id)
                 cw.u32(uid)
-                self._broadcast_rudp(RUDP_CHANGE_INVENTORY_ON_HAND, cw.bytes(), reliable=True)
+                self._broadcast_rudp(RUDP_CHANGE_INVENTORY_ON_HAND, cw.bytes(), reliable=True, exclude_aid=human.user_id)
                 self._broadcast_rudp(
                     RUDP_VAR_SYNC_PRI_DATA,
                     encode_pri_sync([(human.rep_id, [(REP_UINT64, PRI_ITEM_ON_HAND, did)])]),
@@ -3327,15 +3316,16 @@ class MatchRoom:
         if cmd == RUDP_GETON_STROP:
             if r.remaining() >= 2:
                 strop_id = r.u16()
+                t50 = self.tick_50hz()
                 self._broadcast_rudp(
                     UDP_SYNC_SERVER_TIME,
-                    encode_sync_server_time(self.tick_50hz()),
-                    reliable=False,
+                    encode_sync_server_time(t50),
+                    reliable=True,
                 )
                 sw = BinWriter()
                 sw.u16(strop_id)
                 sw.u32(human.player_id)
-                sw.u32(self.tick_ms())
+                sw.u32(t50 * 20)
                 sw.bool(True)
                 self._broadcast_rudp(RUDP_GETON_STROP, sw.bytes(), reliable=True)
             return
@@ -3774,7 +3764,7 @@ class MatchRoom:
         self._step_safe_zone(dt, elapsed)
 
         if elapsed >= self.next_time_sync_t:
-            self.next_time_sync_t = elapsed + 5.0
+            self.next_time_sync_t = elapsed + (1.0 if elapsed < 6.0 else 10.0)
             self._broadcast_rudp(
                 UDP_SYNC_SERVER_TIME,
                 encode_sync_server_time(self.tick_50hz()),

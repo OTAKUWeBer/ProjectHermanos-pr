@@ -734,7 +734,7 @@ def step_battle_bots(
             )
             has_gun = any(s in (SLOT_WEAPON_P1, SLOT_WEAPON_P2) for s, _, _ in p.equipments)
 
-        enemy, enemy_dist = _find_nearest_enemy(room, p, 54.0, room.cfg, map_key)
+        enemy, enemy_dist = _find_nearest_enemy(room, p, 75.0, room.cfg, map_key)
         if enemy is not None:
             st["last_enemy_pos"] = (enemy.pos[0], enemy.pos[2])
 
@@ -745,15 +745,15 @@ def step_battle_bots(
                 st["gloo_cd"] = 7.0
                 room.place_bot_icewall(p, ref_pos)
                 st["cover_pos"] = (p.pos[0], p.pos[2])
-                st["cover_t"] = 2.6
+                st["cover_t"] = 1.6
 
-        if (took_damage or p.hp < pcfg["heal_hp"]) and st["cover_t"] <= 0.0 and random.random() < dcfg["cover_chance"]:
+        if p.hp < pcfg["heal_hp"] and st["cover_t"] <= 0.0 and random.random() < dcfg["cover_chance"]:
             ref_pos = (enemy.pos[0], enemy.pos[2]) if enemy is not None else st["last_enemy_pos"]
             if ref_pos is not None:
                 cpos = find_cover_pos(room.cfg, map_key, p.pos[0], p.pos[2], ref_pos[0], ref_pos[1], room.icewalls)
                 if cpos is not None:
                     st["cover_pos"] = cpos
-                    st["cover_t"] = 3.2
+                    st["cover_t"] = 2.2
                     p.nav_path.clear()
 
         if st["reload_t"] > 0.0:
