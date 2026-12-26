@@ -2421,6 +2421,23 @@ class MatchRoom:
                 continue
             peer.send_msg(cmd, payload, reliable=reliable)
 
+    def _broadcast_rudp_near(
+        self,
+        cmd: int,
+        payload: bytes,
+        x: float,
+        z: float,
+        max_dist: float = 140.0,
+        *,
+        reliable: bool = True,
+    ) -> None:
+        r2 = max_dist * max_dist
+        for aid, peer in list(self.peers.items()):
+            pid = self.aid_to_pid.get(aid)
+            hp = self.players.get(pid) if pid is not None else None
+            if hp is None or ((hp.pos[0] - x) ** 2 + (hp.pos[2] - z) ** 2) <= r2:
+                peer.send_msg(cmd, payload, reliable=reliable)
+
     def send_initial_snapshot(self, peer: PeerTransport, account_id: int) -> None:
         with self.lock:
             human = self.players.get(self.aid_to_pid.get(account_id, self.human_player_id))
@@ -3514,15 +3531,18 @@ class MatchRoom:
             if hit_part == 1:
                 attacker.headshots += 1
 
-        if notify_peer is not None:
+        target_peer = self.peers.get(target.user_id) if not target.is_bot else None
+        take_peer = notify_peer or target_peer
+        if take_peer is not None:
             td = BinWriter()
             td.u32(attacker.player_id if attacker else 0)
             td.u32(target.player_id)
             td.u16(dmg_val)
             td.i32(weapon_did)
             td.i32(0)
-            notify_peer.send_msg(RUDP_TAKE_DAMAGE, td.bytes(), reliable=True)
+            take_peer.send_msg(RUDP_TAKE_DAMAGE, td.bytes(), reliable=True)
 
+        if notify_peer is not None:
             sd = BinWriter()
             sd.u32(attacker.player_id if attacker else 0)
             sd.u32(target.player_id)
@@ -4078,7 +4098,7 @@ class MatchRoom:
         rw = BinWriter()
         rw.u32(bot.player_id)
         rw.f32(reload_speed)
-        self._broadcast_rudp(RUDP_START_RELOAD, rw.bytes(), reliable=True)
+        self._broadcast_rudp_near(RUDP_START_RELOAD, rw.bytes(), bot.pos[0], bot.pos[2], 140.0, reliable=True)
 
     def bot_finish_reload(self, bot: Participant, wuid: int, clip: int) -> None:
         if wuid in bot.inventory:
@@ -4087,7 +4107,7 @@ class MatchRoom:
         sr = BinWriter()
         sr.u32(bot.player_id)
         sr.i32(clip)
-        self._broadcast_rudp(RUDP_STOP_RELOAD, sr.bytes(), reliable=True)
+        self._broadcast_rudp_near(RUDP_STOP_RELOAD, sr.bytes(), bot.pos[0], bot.pos[2], 140.0, reliable=True)
 
     def bot_exit_vehicle(self, bot: Participant) -> None:
         vid = bot.vehicle_id

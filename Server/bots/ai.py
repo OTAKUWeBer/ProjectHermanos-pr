@@ -1015,9 +1015,12 @@ def step_battle_bots(
                 if p.firing:
                     p.firing = False
                     rem_ammo = p.inventory.get(p.item_on_hand, (1, 1, 0))[2] if p.item_on_hand > 100 else 0
-                    room._broadcast_rudp(
+                    room._broadcast_rudp_near(
                         rudp_stop_fire_cmd,
                         write_stop_fire_fn(p.player_id, max(0, rem_ammo)),
+                        p.pos[0],
+                        p.pos[2],
+                        180.0,
                         reliable=True,
                     )
                 continue
@@ -1034,7 +1037,7 @@ def step_battle_bots(
                     st["burst"] = 0
                     if p.firing:
                         p.firing = False
-                        room._broadcast_rudp(rudp_stop_fire_cmd, write_stop_fire_fn(p.player_id, 0), reliable=True)
+                        room._broadcast_rudp_near(rudp_stop_fire_cmd, write_stop_fire_fn(p.player_id, 0), p.pos[0], p.pos[2], 180.0, reliable=True)
                     alt = next(((s, d, u) for s, d, u in p.equipments if s in (SLOT_WEAPON_P1, SLOT_WEAPON_P2) and u != wuid and p.inventory.get(u, (0, 0, 0))[2] > 0), None)
                     if alt is not None:
                         room._equip_item(p, alt[0], alt[2], alt[1], p.inventory[alt[2]][2])
@@ -1097,6 +1100,6 @@ def step_battle_bots(
                 p.rot[1] = yaw_t
                 p.aim_xz = yaw_t
                 p.firing = True
-                room._broadcast_rudp(rudp_start_fire_cmd, write_fire_fn(p.player_id, 1), reliable=True)
+                room._broadcast_rudp_near(rudp_start_fire_cmd, write_fire_fn(p.player_id, 1), p.pos[0], p.pos[2], 140.0, reliable=True)
 
     _prune_combat_state(room)
