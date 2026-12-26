@@ -688,12 +688,6 @@ def step_battle_bots(
 
         if p.kills > st["last_kills"]:
             st["last_kills"] = p.kills
-            if st["emote_cd"] <= 0.0 and random.random() < dcfg["emote_chance"]:
-                near_e, _ = _find_nearest_enemy(room, p, 22.0, room.cfg, map_key)
-                if near_e is None and hasattr(room, "bot_play_emote"):
-                    st["emote_cd"] = 12.0
-                    emotes = p.profile.get("emotes") or [909000001, 909000002]
-                    room.bot_play_emote(p, int(random.choice(emotes)))
 
         if p.vehicle_id > 0:
             v = room.vehicles.get(p.vehicle_id)
@@ -797,10 +791,6 @@ def step_battle_bots(
                         st["medkits"] -= 1
                         st["drop_cd"] = 22.0
                         room.bot_drop_item(p, 102, 1)
-                        if hasattr(room, "bot_play_emote") and st["emote_cd"] <= 0.0:
-                            st["emote_cd"] = 10.0
-                            emotes = p.profile.get("emotes") or [909000001]
-                            room.bot_play_emote(p, int(emotes[0]))
                         break
 
         knocked_mate = _find_knocked_teammate(room, p, pcfg["rescue_range"]) if room.group_mode >= 2 else None
@@ -862,7 +852,7 @@ def step_battle_bots(
                 p.physx_pose = POSE_DASHING
             else:
                 p.vel = [0.0, 0.0, 0.0]
-                p.physx_pose = POSE_CROUCHING
+                p.physx_pose = POSE_STANDING
             continue
 
         in_combat = (not need_zone_pull) and has_gun and (enemy is not None) and (enemy_dist <= pcfg["engage_max"])
@@ -908,7 +898,7 @@ def step_battle_bots(
             p.aim_xz = aim_yaw
             if not moved:
                 p.vel = [0.0, 0.0, 0.0]
-            p.physx_pose = POSE_CROUCHING if (p.firing or st["burst"] > 0) else POSE_STANDING
+            p.physx_pose = POSE_STANDING
         else:
             p.next_ai_action_t -= dt
             if p.next_ai_action_t <= 0.0 or need_zone_pull:

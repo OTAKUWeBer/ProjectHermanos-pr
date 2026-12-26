@@ -1957,6 +1957,7 @@ class MatchRoom:
         self.zombies: dict[int, ZombieEntity] = {}
         self.icewalls: dict[int, dict] = {}
         self.projectiles: list[dict] = []
+        self.active_bombs: list[tuple[float, float, float, float]] = []
         self.landmines: dict[int, dict] = {}
         self.airdrops: dict[int, dict] = {}
         self.dead_counter = 0
@@ -1973,7 +1974,7 @@ class MatchRoom:
         self.inner_center = list(self.spec["center"])
         self.inner_radius = float(self.spec["zones"][0][3])
         self.next_airdrop_t = 45.0
-        self.next_bomb_t = 60.0
+        self.next_bomb_t = random.uniform(75.0, 120.0)
         self.next_bot_combat_t = 1.0
         self.next_bot_fire_t = 1.0
         self.next_zombie_wave_t = 12.0
@@ -2151,11 +2152,11 @@ class MatchRoom:
             veh_limit = len(self.players)
             chosen_vpts = raw_vpts[:veh_limit]
         else:
-            veh_limit = 18 if self.spec.get("is_rush") else (28 if is_azores else 46)
+            veh_limit = 35 if self.spec.get("is_rush") else (65 if is_azores else 95)
             pool_v = list(raw_vpts) + [(float(rp[0]), float(rp[1]), float(rp[2])) for rp in self.spec.get("road_points", [])]
             random.shuffle(pool_v)
             chosen_vpts = []
-            min_v_d2 = 75.0 * 75.0
+            min_v_d2 = 40.0 * 40.0
             for vp in pool_v:
                 vx, vz = self.cfg.nearest_clear(map_key, float(vp[0]), float(vp[2]), 8)
                 if self.spec.get("is_rush") and math.hypot(vx - cx, vz - cz) > start_rad * 1.15:
@@ -2172,7 +2173,7 @@ class MatchRoom:
             vx, vz = self.cfg.nearest_clear(map_key, float(vpos[0]), float(vpos[2]), 8)
             ty = self.cfg.terrain_y(is_azores, vx, vz)
             raw_y = float(vpos[1])
-            vy = max(raw_y, ty) + 0.85 if (raw_y > 0.25 and -1.0 <= (raw_y - ty) <= 4.0) else ty + 0.95
+            vy = raw_y + 0.35 if (raw_y > 0.25 and abs(raw_y - ty) <= 3.0) else ty + 0.45
             v = VehicleEntity(
                 vehicle_id=idx,
                 rep_id=200 + idx,
@@ -2219,7 +2220,9 @@ class MatchRoom:
             "interior", "inside", "bed", "cupboard", "sofa", "chair", "desk",
             "cabinet", "wardrobe", "kitchen",
         )
-        house_candidates: list[tuple[float, float, float]] = []
+        upper_kw = ("2f", "second", "roof", "stair", "balcony", "terrace")
+        house_upper: list[tuple[float, float, float]] = []
+        house_ground: list[tuple[float, float, float]] = []
         outdoor_candidates: list[tuple[float, float, float]] = []
         for gp in self.spec.get("ground_meta", []):
             gx, gy_raw, gz, nm = float(gp[0]), float(gp[1]), float(gp[2]), str(gp[3]).lower()
@@ -2231,38 +2234,47 @@ class MatchRoom:
             is_house = any(k in nm for k in house_kw)
             if is_house and -0.35 <= (gy_raw - ty) <= 18.0 and max(ty, gy_raw) > 0.25:
                 gy_eff = max(ty, min(gy_raw, ty + 18.0))
-                house_candidates.append((gx, gy_eff, gz))
+                if any(k in nm for k in upper_kw) or (gy_eff - ty) >= 2.2:
+                    house_upper.append((gx, gy_eff, gz))
+                else:
+                    house_ground.append((gx, gy_eff, gz))
             elif gy_raw > 0.25 and not self.cfg.is_blocked(map_key, gx, gz):
-                outdoor_candidates.append((gx, ty, gz))
+                gy_out = gy_raw if abs(gy_raw - ty) <= 2.5 else ty
+                outdoor_candidates.append((gx, gy_out, gz))
         for rp in self.spec.get("road_points", []):
-            rx, rz = float(rp[0]), float(rp[2])
+            rx, ry_raw, rz = float(rp[0]), float(rp[1]), float(rp[2])
             if self.spec.get("is_rush") and math.hypot(rx - cx, rz - cz) > start_rad * 1.15:
                 continue
             ry = self.cfg.terrain_y(is_azores, rx, rz)
-            if ry > 0.25:
-                outdoor_candidates.append((rx, ry, rz))
+            ry_out = ry_raw if (ry_raw > 0.25 and abs(ry_raw - ry) <= 2.5) else ry
+            if ry_out > 0.25:
+                outdoor_candidates.append((rx, ry_out, rz))
 
-        if not outdoor_candidates and not house_candidates:
+        if not outdoor_candidates and not house_upper and not house_ground:
             outdoor_candidates = [
                 (float(gp[0]), self.cfg.terrain_y(is_azores, float(gp[0]), float(gp[2])), float(gp[2]))
                 for gp in self.spec["ground"]
                 if float(gp[1]) > 0.2
             ]
-        random.shuffle(house_candidates)
+        random.shuffle(house_upper)
+        random.shuffle(house_ground)
+        house_candidates = house_upper + house_ground
         random.shuffle(outdoor_candidates)
 
         is_rush_mode = bool(self.spec.get("is_rush"))
-        house_cap = 280 if is_rush_mode else (450 if is_azores else 650)
-        total_cap = 380 if is_rush_mode else (600 if is_azores else 850)
-        min_house_d2 = 4.5 * 4.5
-        min_out_d2 = 10.0 * 10.0
+        house_cap = 550 if is_rush_mode else (950 if is_azores else 1350)
+        total_cap = 700 if is_rush_mode else (1150 if is_azores else 1600)
+        min_house_d2 = 2.2 * 2.2
+        min_out_d2 = 9.0 * 9.0
         selected_spots: list[tuple[float, float, float]] = []
+        house_spot_count = 0
         for gx, gy, gz in house_candidates:
             if all(
-                ((gx - sx) ** 2 + (gz - sz) ** 2 >= min_house_d2 or abs(gy - sy) >= 2.2)
+                ((gx - sx) ** 2 + (gz - sz) ** 2 >= min_house_d2 or abs(gy - sy) >= 1.8)
                 for sx, sy, sz in selected_spots
             ):
                 selected_spots.append((gx, gy, gz))
+                house_spot_count += 1
                 if len(selected_spots) >= house_cap:
                     break
         for gx, gy, gz in outdoor_candidates:
@@ -2270,24 +2282,38 @@ class MatchRoom:
                 selected_spots.append((gx, gy, gz))
                 if len(selected_spots) >= total_cap:
                     break
-        if len(selected_spots) < min(120, len(house_candidates) + len(outdoor_candidates)):
+        if len(selected_spots) < min(180, len(house_candidates) + len(outdoor_candidates)):
             for pt in house_candidates + outdoor_candidates:
                 selected_spots.append(pt)
                 if len(selected_spots) >= total_cap:
                     break
 
         cid = 0
-        for gx, gy, gz in selected_spots:
+        for spot_idx, (gx, gy, gz) in enumerate(selected_spots):
             cid += 1
             cpos = (gx, gy, gz)
-            wid = random.choice(w_rare if random.random() < 0.22 else w_pool)
+            in_house = spot_idx < house_spot_count
+            wid = random.choice(w_rare if random.random() < 0.25 else w_pool)
             w_meta = WEAPON_META.get(wid, ("gun", 30, 201, 25))
             u1 = self._alloc_uid()
             self.pickups[u1] = PickupItem(u1, wid, 1, cpos, CONTAINER_NORMAL, cid, w_meta[1])
             if w_meta[2] > 0 and (not self.cfg.valid_pickup_ids or w_meta[2] in self.cfg.valid_pickup_ids):
                 u2 = self._alloc_uid()
-                ammo_cnt = 10 if w_meta[2] in (203, 204, 207) else 45
+                ammo_cnt = 15 if w_meta[2] in (203, 204, 207) else 60
                 self.pickups[u2] = PickupItem(u2, w_meta[2], ammo_cnt, cpos, CONTAINER_NORMAL, cid, 0)
+                if in_house and random.random() < 0.65:
+                    u2b = self._alloc_uid()
+                    extra_ammo = 10 if w_meta[2] in (203, 204, 207) else 30
+                    self.pickups[u2b] = PickupItem(u2b, w_meta[2], extra_ammo, cpos, CONTAINER_NORMAL, cid, 0)
+            if in_house and random.random() < 0.35:
+                wid2 = random.choice(w_pool)
+                w_meta2 = WEAPON_META.get(wid2, ("gun", 30, 201, 25))
+                u1b = self._alloc_uid()
+                self.pickups[u1b] = PickupItem(u1b, wid2, 1, cpos, CONTAINER_NORMAL, cid, w_meta2[1])
+                if w_meta2[2] > 0 and (not self.cfg.valid_pickup_ids or w_meta2[2] in self.cfg.valid_pickup_ids):
+                    u2c = self._alloc_uid()
+                    ammo_cnt2 = 15 if w_meta2[2] in (203, 204, 207) else 45
+                    self.pickups[u2c] = PickupItem(u2c, w_meta2[2], ammo_cnt2, cpos, CONTAINER_NORMAL, cid, 0)
             u3 = self._alloc_uid()
             did3 = random.choice(e_pool if random.random() < 0.55 else c_pool)
             self.pickups[u3] = PickupItem(
@@ -2315,7 +2341,7 @@ class MatchRoom:
                     did4 = random.choice(a_pool)
                     cnt4 = 1
             self.pickups[u4] = PickupItem(u4, did4, cnt4, cpos, CONTAINER_NORMAL, cid, 0)
-            if random.random() < 0.45:
+            if in_house or random.random() < 0.45:
                 u5 = self._alloc_uid()
                 did5 = random.choice(a_pool if random.random() < 0.65 else e_pool)
                 self.pickups[u5] = PickupItem(
@@ -2330,18 +2356,27 @@ class MatchRoom:
 
         if m_pool and not self.spec["is_speed"]:
             mush_cap = 26 if is_rush_mode else (36 if is_azores else 54)
-            min_m_d2 = 36.0 * 36.0
-            mush_spots: list[tuple[float, float]] = []
-            for gx, _gy, gz in reversed(outdoor_candidates):
-                if all((gx - mx) ** 2 + (gz - mz) ** 2 >= min_m_d2 for mx, mz in mush_spots) and all(
-                    (gx - sx) ** 2 + (gz - sz) ** 2 >= 10.0 * 10.0 for sx, _, sz in selected_spots
+            min_m_d2 = 30.0 * 30.0
+            mush_spots: list[tuple[float, float, float]] = []
+            for gx, gy, gz in reversed(outdoor_candidates):
+                if all((gx - mx) ** 2 + (gz - mz) ** 2 >= min_m_d2 for mx, _my, mz in mush_spots) and all(
+                    (gx - sx) ** 2 + (gz - sz) ** 2 >= 3.0 * 3.0 for sx, _, sz in selected_spots
                 ):
-                    mush_spots.append((gx, gz))
+                    mush_spots.append((gx, gy, gz))
                     if len(mush_spots) >= mush_cap:
                         break
-            for mx, mz in mush_spots:
+            if len(mush_spots) < mush_cap:
+                for gx, gy, gz in reversed(outdoor_candidates):
+                    ang = random.uniform(0.0, math.tau)
+                    ox, oz = self.cfg.nearest_clear(map_key, gx + math.cos(ang) * 4.5, gz + math.sin(ang) * 4.5, 4)
+                    if all((ox - mx) ** 2 + (oz - mz) ** 2 >= min_m_d2 for mx, _my, mz in mush_spots):
+                        ty_o = self.cfg.terrain_y(is_azores, ox, oz)
+                        oy = gy if abs(gy - ty_o) <= 2.0 else ty_o
+                        mush_spots.append((ox, oy, oz))
+                        if len(mush_spots) >= mush_cap:
+                            break
+            for mx, my, mz in mush_spots:
                 cid += 1
-                my = self.cfg.terrain_y(is_azores, mx, mz)
                 um = self._alloc_uid()
                 self.pickups[um] = PickupItem(um, random.choice(m_pool), 1, (mx, my, mz), CONTAINER_MUSHROOM, cid, 0)
 
@@ -2799,7 +2834,7 @@ class MatchRoom:
         if cmd == RUDP_START_FIRE:
             w = BinWriter()
             w.u32(human.player_id)
-            w.u8(1)
+            w.u8(0)
             self._broadcast_rudp(RUDP_START_FIRE, w.bytes(), exclude_aid=human.user_id)
             return
 
@@ -3041,6 +3076,10 @@ class MatchRoom:
                 uid = r.u32()
                 human.item_on_hand = uid
                 did = human.inventory.get(uid, (uid, 1, 0))[0]
+                cw = BinWriter()
+                cw.u32(human.player_id)
+                cw.u32(uid)
+                self._broadcast_rudp(RUDP_CHANGE_INVENTORY_ON_HAND, cw.bytes(), reliable=True)
                 self._broadcast_rudp(
                     RUDP_VAR_SYNC_PRI_DATA,
                     encode_pri_sync([(human.rep_id, [(REP_UINT64, PRI_ITEM_ON_HAND, did)])]),
@@ -3262,6 +3301,24 @@ class MatchRoom:
                 w.u8(plat)
                 w.u8(0)
                 self._broadcast_rudp(RUDP_ADD_ICEWALL, w.bytes(), reliable=True)
+                for iuid, (idid, icnt, irtv) in list(human.inventory.items()):
+                    if idid == did or idid == 1201:
+                        if icnt <= 1:
+                            human.inventory.pop(iuid, None)
+                        else:
+                            human.inventory[iuid] = (idid, icnt - 1, irtv)
+                        peer.send_msg(
+                            RUDP_SYNC_INVENTORY_INFO,
+                            encode_sync_inventory_res(
+                                human.player_id,
+                                [(u, d, c, rv) for u, (d, c, rv) in human.inventory.items()],
+                                human.attachments,
+                                human.equipments,
+                                human.item_on_hand,
+                            ),
+                            reliable=True,
+                        )
+                        break
             return
 
         if cmd == RUDP_OPEN_DOOR:
@@ -3635,7 +3692,7 @@ class MatchRoom:
     def _write_fire(self, player_id: int, state: int) -> bytes:
         w = BinWriter()
         w.u32(player_id)
-        w.u8(state)
+        w.u8(0 if state else 1)
         return w.bytes()
 
     def _write_stop_fire(self, player_id: int, rem_ammo: int) -> bytes:
@@ -4143,17 +4200,70 @@ class MatchRoom:
                 reliable=True,
             )
 
-        if elapsed >= self.next_bomb_t:
-            self.next_bomb_t = elapsed + 90.0
-            gp = random.choice(self.spec["ground"])
+        if self.active_bombs:
+            keep_bombs: list[tuple[float, float, float, float]] = []
+            for exp_t, bx, bz, brad in self.active_bombs:
+                if elapsed < exp_t:
+                    keep_bombs.append((exp_t, bx, bz, brad))
+                    continue
+                for target in list(self.players.values()):
+                    if not target.alive or target.physx_state != PHYSX_WALKING:
+                        continue
+                    d = math.hypot(target.pos[0] - bx, target.pos[2] - bz)
+                    if d <= brad:
+                        dmg = max(35, int(85 * (1.0 - d / (brad + 1.5))))
+                        self._apply_damage(None, target, dmg, 0, 2)
+                for v in list(self.vehicles.values()):
+                    if v.is_dead:
+                        continue
+                    if math.hypot(v.pos[0] - bx, v.pos[2] - bz) <= brad + 1.5:
+                        v.hp = max(0, v.hp - 140)
+                        if v.hp <= 0:
+                            v.is_dead = True
+                            vw = BinWriter()
+                            vw.u16(v.vehicle_id)
+                            self._broadcast_rudp(RUDP_VEHICLE_DEAD, vw.bytes(), reliable=True)
+            self.active_bombs = keep_bombs
+
+        if (
+            not self.spec.get("is_rush")
+            and len(self.players) >= 30
+            and self.zone_stage < 3
+            and self.inner_radius >= 150.0
+            and elapsed >= self.next_bomb_t
+        ):
+            self.next_bomb_t = elapsed + random.uniform(100.0, 150.0)
+            map_key = "Azores" if self.spec.get("is_azores") else "Paradise"
+            ang_c = random.uniform(0.0, math.tau)
+            dist_c = random.uniform(0.0, max(35.0, self.inner_radius * 0.55))
+            dzx, dzz = self.cfg.nearest_clear(
+                map_key,
+                self.inner_center[0] + math.cos(ang_c) * dist_c,
+                self.inner_center[1] + math.sin(ang_c) * dist_c,
+                12,
+            )
+            zone_rad = 55
+            total_ms = 22000
+            bomb_count = random.randint(8, 12)
+            targets: list[tuple[float, float, int, float]] = []
+            for _ in range(bomb_count):
+                ba = random.uniform(0.0, math.tau)
+                br = random.uniform(0.0, float(zone_rad - 7))
+                bx = dzx + math.cos(ba) * br
+                bz = dzz + math.sin(ba) * br
+                delay_s = random.uniform(8.0, 20.0)
+                targets.append((bx, bz, int(delay_s * 1000.0), delay_s))
+            targets.sort(key=lambda t: t[3])
             bw = BinWriter()
-            bw.vec2_pos(float(gp[0]), float(gp[2]))
-            bw.u8(45)
-            bw.i32(25)
-            bw.i32(1)
-            bw.vec2_pos(float(gp[0]) + 4.0, float(gp[2]) - 3.0)
-            bw.u8(8)
-            bw.i32(15)
+            bw.vec2_pos(dzx, dzz)
+            bw.u8(zone_rad)
+            bw.i32(total_ms)
+            bw.i32(len(targets))
+            for bx, bz, delay_ms, delay_s in targets:
+                bw.vec2_pos(bx, bz)
+                bw.u8(8)
+                bw.i32(delay_ms)
+                self.active_bombs.append((elapsed + delay_s, bx, bz, 8.0))
             self._broadcast_rudp(RUDP_BOMB, bw.bytes(), reliable=True)
 
     def _broadcast_player_states(self) -> None:
