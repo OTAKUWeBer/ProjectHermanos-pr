@@ -1,232 +1,148 @@
-import heapq
+from __future__ import annotations
+
 import math
-from typing import Callable
+from typing import TYPE_CHECKING
+
+from .common import DASH_SPEED, POSE_DASHING, POSE_STANDING, RUN_SPEED, heading
+
+if TYPE_CHECKING:
+    from battle import MatchRoom, Participant
+    from .mind import BotMind
+
+ARRIVE = 0.45
+PATHS_PER_TICK = 8
+PATH_NODES = 2200
+WALL_DETOUR = 2.1
 
 
-def line_clear(cfg, map_key: str, x0: float, z0: float, x1: float, z1: float, max_check: float = 18.0) -> bool:
-    dx = x1 - x0
-    dz = z1 - z0
-    dist = math.hypot(dx, dz)
-    if dist < 0.25:
-        return not cfg.is_blocked(map_key, x1, z1)
-    check_d = min(dist, max_check)
-    steps = max(2, int(math.ceil(check_d / 1.1)))
-    inv = check_d / dist
-    for i in range(1, steps + 1):
-        t = (i / steps) * inv
-        if cfg.is_blocked(map_key, x0 + dx * t, z0 + dz * t):
+def follow_path(
+    terrain,
+    x: float,
+    z: float,
+    path: list[tuple[float, float]],
+    step: float,
+) -> tuple[float, float, float | None]:
+    yaw = None
+    while path and step > 1e-4:
+        gx, gz = path[0]
+        gap = math.hypot(gx - x, gz - z)
+        if gap < 0.05:
+            path.pop(0)
+            continue
+        move = min(gap, step)
+        nx = x + (gx - x) / gap * move
+        nz = z + (gz - z) / gap * move
+        if not terrain.is_walkable(nx, nz) and terrain.is_walkable(x, z):
+            nx, nz = terrain.nearest_walkable(nx, nz, 1.0)
+            if math.hypot(gx - nx, gz - nz) >= gap - 0.02 or math.hypot(nx - x, nz - z) > move + 0.5:
+                path.clear()
+                break
+        yaw = heading(x, z, gx, gz)
+        step -= max(move, math.hypot(nx - x, nz - z))
+        x, z = nx, nz
+    return x, z, yaw
+
+
+def place(room: MatchRoom, p: Participant, x: float, z: float, dt: float) -> None:
+    old_x, old_z = p.pos[0], p.pos[2]
+    p.pos = [x, room.terrain.ground(x, z), z]
+    if dt > 0.0:
+        p.vel = [(x - old_x) / dt, 0.0, (z - old_z) / dt]
+    p.moving_distance += math.hypot(x - old_x, z - old_z)
+
+
+def plan_path(room: MatchRoom, mind: BotMind, x: float, z: float, goal: tuple[float, float]) -> list[tuple[float, float]]:
+    terrain = room.terrain
+    path = terrain.find_path(x, z, *goal, PATH_NODES * min(3, 1 + mind.stuck))
+    if path and math.dist(path[-1], (x, z)) > 1.0:
+        return path
+    mind.stuck += 1
+    for reach in (30.0, 18.0, 9.0):
+        spot = terrain.random_land(x, z, reach)
+        detour = terrain.find_path(x, z, *spot, 900) if spot else []
+        if detour and math.dist(detour[-1], (x, z)) > 2.0:
+            return detour
+    return []
+
+
+def _ahead(x: float, z: float, yaw: float, reach: float) -> tuple[float, float]:
+    a = math.radians(yaw)
+    return x + math.sin(a) * reach, z + math.cos(a) * reach
+
+
+def _go_around(room: MatchRoom, mind: BotMind, wall_id: int, x: float, z: float, goal: tuple[float, float]) -> None:
+    wall = room.icewalls[wall_id]
+    nx, nz = wall["normal"]
+    wx, wz = wall["pos"][0], wall["pos"][2]
+    side = 1.0 if (x - wx) * nx + (z - wz) * nz > 0.0 else -1.0
+    ends = []
+    for sign in (1.0, -1.0):
+        ex, ez = wx + nz * sign * WALL_DETOUR, wz - nx * sign * WALL_DETOUR
+        near = (ex + nx * side * 0.9, ez + nz * side * 0.9)
+        far = (ex - nx * side * 0.9, ez - nz * side * 0.9)
+        if room.terrain.line_walkable(x, z, *near) and room.terrain.line_walkable(*near, *far):
+            ends.append((math.dist((x, z), near) + math.dist(far, goal), near, far))
+    if ends:
+        _cost, near, far = min(ends)
+        mind.path[:] = [near, far]
+        mind.repath_at = room.elapsed + 0.8
+    else:
+        mind.path.clear()
+        mind.stuck += 1
+        mind.repath_at = room.elapsed + 0.5
+
+
+def walk_to(
+    room: MatchRoom,
+    p: Participant,
+    mind: BotMind,
+    goal: tuple[float, float],
+    dt: float,
+    *,
+    dash: bool = True,
+    face: float | None = None,
+) -> bool:
+    x, z = p.pos[0], p.pos[2]
+    if math.hypot(goal[0] - x, goal[1] - z) <= ARRIVE:
+        mind.path.clear()
+        return True
+    now = room.elapsed
+    moved_goal = mind.path_goal is None or math.hypot(goal[0] - mind.path_goal[0], goal[1] - mind.path_goal[1]) > 2.0
+    if (moved_goal or not mind.path) and now >= mind.repath_at:
+        if room.terrain.line_walkable(x, z, *goal):
+            mind.path = [goal]
+        elif mind.brain.take_path_slot():
+            mind.path = plan_path(room, mind, x, z, goal)
+            mind.repath_at = now + 0.2
+        elif not mind.path:
             return False
-    return True
-
-
-def _segment_hits_icewall(x1: float, z1: float, x2: float, z2: float, icewalls: dict | None) -> bool:
-    if not icewalls:
+        mind.path_goal = goal
+    speed = DASH_SPEED if dash else RUN_SPEED
+    nx, nz, yaw = follow_path(room.terrain, x, z, mind.path, speed * dt)
+    if yaw is None:
         return False
-    dx = x2 - x1
-    dz = z2 - z1
-    len2 = dx * dx + dz * dz
-    if len2 < 1e-4:
+    wall = room.icewall_between(x, z, *_ahead(x, z, yaw, speed * dt + 0.5)) if room.icewalls else 0
+    if wall:
+        _go_around(room, mind, wall, x, z, goal)
         return False
-    for iw in icewalls.values():
-        if iw.get("hp", 0) <= 0:
-            continue
-        pos = iw.get("pos")
-        if not pos:
-            continue
-        wx, wz = float(pos[0]), float(pos[2])
-        t = ((wx - x1) * dx + (wz - z1) * dz) / len2
-        if 0.05 <= t <= 0.95:
-            px = x1 + t * dx
-            pz = z1 + t * dz
-            if (px - wx) ** 2 + (pz - wz) ** 2 <= 3.6:
-                return True
+    place(room, p, nx, nz, dt)
+    p.physx_pose = POSE_DASHING if dash else POSE_STANDING
+    p.rot = [0.0, yaw if face is None else face, 0.0]
+    p.aim_xz = p.rot[1]
+    mind.note_progress(now, nx, nz)
     return False
 
 
-def has_los(cfg, map_key: str, x1: float, z1: float, x2: float, z2: float, icewalls: dict | None = None) -> bool:
-    dx = x2 - x1
-    dz = z2 - z1
-    dist = math.hypot(dx, dz)
-    if dist <= 2.2:
-        return not _segment_hits_icewall(x1, z1, x2, z2, icewalls)
-    steps = min(80, max(4, int(math.ceil(dist))))
-    for i in range(1, steps):
-        t = i / steps
-        if cfg.is_blocked(map_key, x1 + dx * t, z1 + dz * t):
-            return False
-    return not _segment_hits_icewall(x1, z1, x2, z2, icewalls)
-
-
-def find_cover_pos(
-    cfg,
-    map_key: str,
-    bx: float,
-    bz: float,
-    ex: float,
-    ez: float,
-    icewalls: dict | None = None,
-    max_radius: float = 16.0,
-) -> tuple[float, float] | None:
-    best: tuple[float, float] | None = None
-    best_score = 1e9
-    for r in (3.0, 5.5, 8.5, 12.0, min(16.0, max_radius)):
-        for deg in range(0, 360, 30):
-            ang = math.radians(deg)
-            cx = bx + math.cos(ang) * r
-            cz = bz + math.sin(ang) * r
-            if cfg.is_blocked(map_key, cx, cz):
-                continue
-            if not line_clear(cfg, map_key, bx, bz, cx, cz, r):
-                continue
-            if not has_los(cfg, map_key, cx, cz, ex, ez, icewalls):
-                score = r + 0.15 * max(0.0, 12.0 - math.hypot(cx - ex, cz - ez))
-                if score < best_score:
-                    best_score = score
-                    best = (cx, cz)
-    return best
-
-
-def find_local_path(
-    cfg,
-    map_key: str,
-    sx: float,
-    sz: float,
-    tx: float,
-    tz: float,
-    max_expansions: int = 180,
-) -> list[tuple[float, float]]:
-    og = cfg.obstacle_grids.get(map_key)
-    if og is None:
-        return [(tx, tz)]
-    x_min, z_min, step, cols, rows, buf = og
-    sc = max(0, min(cols - 1, int(math.floor((sx - x_min) / step))))
-    sr = max(0, min(rows - 1, int(math.floor((sz - z_min) / step))))
-    gx = max(0, min(cols - 1, int(math.floor((tx - x_min) / step))))
-    gz = max(0, min(rows - 1, int(math.floor((tz - z_min) / step))))
-    if (sc, sr) == (gx, gz):
-        return [(tx, tz)]
-
-    dx = gx - sc
-    dz = gz - sr
-    d_cells = math.hypot(dx, dz)
-    if d_cells > 20.0:
-        scale = 20.0 / d_cells
-        gx = max(0, min(cols - 1, int(round(sc + dx * scale))))
-        gz = max(0, min(rows - 1, int(round(sr + dz * scale))))
-        sub_x, sub_z = cfg.nearest_clear(map_key, x_min + (gx + 0.5) * step, z_min + (gz + 0.5) * step, 6)
-        gx = max(0, min(cols - 1, int(math.floor((sub_x - x_min) / step))))
-        gz = max(0, min(rows - 1, int(math.floor((sub_z - z_min) / step))))
-
-    pq: list[tuple[float, float, int, int]] = [(abs(gx - sc) + abs(gz - sr), 0.0, sc, sr)]
-    g_score: dict[tuple[int, int], float] = {(sc, sr): 0.0}
-    came: dict[tuple[int, int], tuple[int, int]] = {}
-    best_node = (sc, sr)
-    best_h = math.hypot(gx - sc, gz - sr)
-    expansions = 0
-
-    nbrs = [
-        (1, 0, 1.0), (-1, 0, 1.0), (0, 1, 1.0), (0, -1, 1.0),
-        (1, 1, 1.414), (1, -1, 1.414), (-1, 1, 1.414), (-1, -1, 1.414),
-    ]
-    while pq and expansions < max_expansions:
-        _f, g, c, r = heapq.heappop(pq)
-        if (c, r) == (gx, gz):
-            best_node = (c, r)
-            break
-        expansions += 1
-        cur_h = math.hypot(gx - c, gz - r)
-        if cur_h < best_h and (c, r) != (sc, sr):
-            best_h = cur_h
-            best_node = (c, r)
-        for dc, dr, cost in nbrs:
-            nc = c + dc
-            nr = r + dr
-            if nc < 0 or nc >= cols or nr < 0 or nr >= rows:
-                continue
-            idx = nr * cols + nc
-            if buf[idx >> 3] & (1 << (idx & 7)):
-                continue
-            if dc != 0 and dr != 0:
-                i1 = r * cols + nc
-                i2 = nr * cols + c
-                if (buf[i1 >> 3] & (1 << (i1 & 7))) and (buf[i2 >> 3] & (1 << (i2 & 7))):
-                    continue
-            ng = g + cost
-            key = (nc, nr)
-            if ng < g_score.get(key, 1e18):
-                g_score[key] = ng
-                came[key] = (c, r)
-                h = math.hypot(gx - nc, gz - nr)
-                heapq.heappush(pq, (ng + h * 1.15, ng, nc, nr))
-
-    if best_node == (sc, sr):
-        return []
-    path: list[tuple[float, float]] = []
-    cur = best_node
-    while cur != (sc, sr) and cur in came:
-        wx = x_min + (cur[0] + 0.5) * step
-        wz = z_min + (cur[1] + 0.5) * step
-        path.append((wx, wz))
-        cur = came[cur]
-    path.reverse()
-    return path
-
-
-def advance_bot_walk(
-    cfg,
-    map_key: str,
-    p,
-    tx: float,
-    tz: float,
-    speed: float,
-    dt: float,
-    y_fn: Callable[[float, float], float],
-) -> bool:
-    while p.nav_path:
-        nx, nz = p.nav_path[0]
-        if math.hypot(nx - p.pos[0], nz - p.pos[2]) <= 0.9:
-            p.nav_path.pop(0)
-        else:
-            break
-
-    wx, wz = (p.nav_path[0][0], p.nav_path[0][1]) if p.nav_path else (tx, tz)
-    if not p.nav_path and not line_clear(cfg, map_key, p.pos[0], p.pos[2], tx, tz, 14.0):
-        p.nav_path = find_local_path(cfg, map_key, p.pos[0], p.pos[2], tx, tz)
-        if p.nav_path:
-            wx, wz = p.nav_path[0]
-
-    dx = wx - p.pos[0]
-    dz = wz - p.pos[2]
-    dist = math.hypot(dx, dz)
-    if dist < 1e-4:
+def sidestep(room: MatchRoom, p: Participant, dx: float, dz: float, speed: float, dt: float) -> bool:
+    length = math.hypot(dx, dz)
+    if length < 1e-3:
         return False
-    step_d = min(dist, speed * dt)
-    nx = p.pos[0] + (dx / dist) * step_d
-    nz = p.pos[2] + (dz / dist) * step_d
-
-    if cfg.is_blocked(map_key, nx, nz):
-        moved = False
-        base_ang = math.atan2(dz, dx)
-        for deg in (25, -25, 50, -50, 80, -80, 115, -115):
-            ang = base_ang + math.radians(deg)
-            cx = p.pos[0] + math.cos(ang) * step_d
-            cz = p.pos[2] + math.sin(ang) * step_d
-            if not cfg.is_blocked(map_key, cx, cz):
-                nx, nz = cx, cz
-                dx, dz = math.cos(ang), math.sin(ang)
-                dist = 1.0
-                moved = True
-                break
-        if not moved:
-            p.nav_path.clear()
-            p.vel = [0.0, 0.0, 0.0]
-            return False
-
-    p.pos[0] = nx
-    p.pos[2] = nz
-    p.pos[1] = y_fn(nx, nz)
-    p.vel = [(dx / dist) * speed, 0.0, (dz / dist) * speed]
-    yaw = math.degrees(math.atan2(dx, dz)) % 360.0
-    p.rot = [0.0, yaw, 0.0]
-    p.aim_xz = yaw
+    nx = p.pos[0] + dx / length * speed * dt
+    nz = p.pos[2] + dz / length * speed * dt
+    if not room.terrain.is_walkable(nx, nz):
+        return False
+    if room.icewalls and room.icewall_between(p.pos[0], p.pos[2], nx + dx / length * 0.4, nz + dz / length * 0.4):
+        return False
+    place(room, p, nx, nz, dt)
+    p.physx_pose = POSE_STANDING
     return True
