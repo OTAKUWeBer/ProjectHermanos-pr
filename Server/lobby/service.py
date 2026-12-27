@@ -15,6 +15,7 @@ from .gifts import Gifts
 from .guild import Guild
 from .income import Income
 from .ledger import Ledger
+from .loadouts import Loadouts
 from .mailbox import Mailbox
 from .pets import Pets
 from .social import Social
@@ -27,6 +28,7 @@ class Lobby:
         self.store = store
         self.region = region
         self.ledger = Ledger(store, push)
+        self.loadouts = Loadouts(self.ledger)
         self.elite_pass = ElitePass(self.ledger)
         self.events = Events(self.ledger)
         self.royale = LuckRoyale(self.ledger, self.elite_pass)
@@ -70,6 +72,11 @@ class Lobby:
             "show_rank": self.accounts.shows_rank(account_id),
             "pet": pets.carried(self.store, account_id),
         }
+
+    def match_profile(self, account_id: int, nickname: str, with_loadouts: bool) -> dict[str, object]:
+        profile = self.battle_profile(account_id, nickname)
+        carried = self.loadouts.expend(account_id, profile["loadouts"]) if with_loadouts else []
+        return {**profile, "loadouts": carried}
 
     def record_match(self, account_id: int, stats: dict[str, object]) -> dict[str, object]:
         report = self.income.settle(account_id, stats)

@@ -26,9 +26,9 @@ SERVER_DIR = Path(__file__).resolve().parent
 if str(SERVER_DIR) not in sys.path:
     sys.path.insert(0, str(SERVER_DIR))
 
-from battle import BattleServer, CustomMatch, build_check_ingame_player_res
-from lobby import adverts, art, codec, modes, pets, rooms, store as lobby_store
-from lobby.ledger import LEVEL_EXP_THRESHOLDS, LobbyError, level_for_exp
+from battle import SPEED_GAME_MODES, BattleServer, CustomMatch, build_check_ingame_player_res
+from lobby import adverts, art, codec, loadouts as lobby_loadouts, modes, pets, rooms, store as lobby_store
+from lobby.ledger import Account, LEVEL_EXP_THRESHOLDS, LobbyError, level_for_exp
 from lobby.service import Lobby
 
 DEFAULT_AUTH_HOST = "0.0.0.0"
@@ -1342,8 +1342,10 @@ class LocalStore:
                 "SELECT skin_color,clothes_json FROM avatar_outfits WHERE account_id=? AND avatar_id=?",
                 (account_id, int(row["avatar_id"])),
             ).fetchone()
+            loadouts = lobby_loadouts.stock(
+                Account(db, account_id, {}), [int(value) for value in json.loads(row["loadouts_json"])], self.unlock_all_items
+            )
         slots = [int(value) for value in json.loads(row["slots_json"])]
-        loadouts = [int(value) for value in json.loads(row["loadouts_json"])]
         outfit = outfit or row
         clothes = [int(value) for value in json.loads(outfit["clothes_json"])]
         skin_color = int(outfit["skin_color"])
@@ -1354,7 +1356,7 @@ class LocalStore:
             account_id,
             int(row["avatar_id"]),
             clothes,
-            loadouts,
+            [entry["loadout_id"] for entry in loadouts],
             [(int(item["slot_id"]), int(item["emote_id"])) for item in emotes],
         )
         selected = bytearray()
@@ -1362,15 +1364,8 @@ class LocalStore:
         selected.extend(_field_varint(2, skin_color))
         for value in clothes:
             selected.extend(_field_varint(3, value))
-        for lid in loadouts:
-            selected.extend(
-                _field_bytes(
-                    4,
-                    _field_varint(1, lid)
-                    + _field_varint(2, 99)
-                    + _field_varint(3, 1),
-                )
-            )
+        for entry in loadouts:
+            selected.extend(_field_bytes(4, codec.encode("LoadoutInfo", entry)))
         selected.extend(_field_varint(5, int(row["banner_id"])))
         selected.extend(_field_varint(6, int(row["head_pic"])))
         for value in slots:
@@ -3338,6 +3333,9 @@ class ThreadedTCPServer(socketserver.ThreadingTCPServer):
     def _battle_profile(self, account_id: int) -> dict[str, object]:
         return self.lobby.battle_profile(account_id, self.nickname)
 
+    def _match_profile(self, account_id: int, game_mode: int) -> dict[str, object]:
+        return self.lobby.match_profile(account_id, self.nickname, game_mode not in SPEED_GAME_MODES)
+
     def _room_identity(self, account_id: int) -> tuple[str, int]:
         profile = self._battle_profile(account_id)
         return str(profile["nickname"]), int(profile["head_pic"])
@@ -3350,7 +3348,7 @@ class ThreadedTCPServer(socketserver.ThreadingTCPServer):
 
     def _launch_room(self, room: rooms.Room) -> None:
         teams = [
-            [(p.account_id, self._battle_profile(p.account_id)) for p in team if p is not None and not p.is_bot]
+            [(p.account_id, self._match_profile(p.account_id, room.game_mode)) for p in team if p is not None and not p.is_bot]
             for team in room.teams()
         ]
         custom = CustomMatch(
@@ -3488,7 +3486,7 @@ class ThreadedTCPServer(socketserver.ThreadingTCPServer):
             tprofs = [
                 (
                     mid,
-                    self._battle_profile(mid) if store is not None else {"nickname": fallback_nick},
+                    self._match_profile(mid, int(lead["game_mode"])) if store is not None else {"nickname": fallback_nick},
                 )
                 for mid in tid_list
             ]
