@@ -153,7 +153,7 @@ def _build_arm_login_cave() -> bytes:
     buf += struct.pack("<I", 0xE1A00005)
     buf += struct.pack("<I", 0xE3A02000)
     buf += _arm_b(cur(), 0x1BAC7A8, link=True)
-    buf += _arm_b(cur(), 0x1396C34, link=False)
+    buf += struct.pack("<I", 0xE8BD8FF0)
     return bytes(buf)
 
 
@@ -248,10 +248,16 @@ def patch_native_libs(work_dir: Path) -> int:
                 _arm_b(0x1392300, 0x1D0D068, link=True),
             ),
             (
+                0x1392384,
+                bytes.fromhex("2500001a"),
+                bytes.fromhex("250000ea"),
+            ),
+            (
                 0x1392450,
                 bytes.fromhex("0110a0e3"),
                 bytes.fromhex("0010a0e3"),
             ),
+            (0x1392AB0, bytes.fromhex("01100003"), bytes.fromhex("0000a0e1")),
             (0x1392B38, bytes.fromhex("01100003"), bytes.fromhex("0000a0e1")),
             (0x1392B74, bytes.fromhex("01100003"), bytes.fromhex("0000a0e1")),
             (0x1392BB0, bytes.fromhex("01100003"), bytes.fromhex("0000a0e1")),
