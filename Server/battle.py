@@ -16,8 +16,10 @@ from typing import Callable
 import zlib
 
 import bot as bot_ai
+import companions
 from loot import LootGenerator, PickupStore
 from mapdata import MAP_FILES, MapData, load_map
+import tally
 from zones import BOMB_RADIUS, DangerZone, SafeZone, ZoneSpan
 
 
@@ -82,6 +84,10 @@ RUDP_FORCE_SYNC_PLAYER_STATE = 144
 RUDP_INIT_VEHICLE_STATE = 145
 RUDP_MAPMARK_CHANGED = 146
 RUDP_SWITCH_OBSERVE = 147
+RUDP_SPECTATOR_JOIN = 180
+RUDP_SPECTATOR_REJOIN_DEADPLAYERINFO = 204
+RUDP_SPECTATOR_ITEM_COUNT_SYNC = 215
+RUDP_SPECTATOR_JOIN_ITEM_COUNT_SYNC = 216
 RUDP_SWITCH_CERTAIN_OBSERVE = 223
 RUDP_OBSERVER_LIKE = 415
 RUDP_NOTIFY_AI_INFO = 148
@@ -220,6 +226,7 @@ PHYSX_SKYDIVING = 4
 PHYSX_HITFLY = 5
 PHYSX_SWIMMING = 6
 PHYSX_ONSTROP = 7
+MOVE_CONDITIONS = {PHYSX_SWIMMING: tally.MOVE_SWIM, PHYSX_ONSTROP: tally.MOVE_STROP}
 
 POSE_STANDING = 0
 POSE_CROUCHING = 1
@@ -260,12 +267,19 @@ SLOT_WEAPON_M1 = 4
 SLOT_HELMET = 5
 SLOT_BAG = 6
 SLOT_VEST = 7
+SLOT_TACTICAL = 10
 SLOT_CAMOUFLAGE = 11
+SLOT_GLOO = 12
+SLOT_LANDMINE = 13
 
 FLOAT_PACK_FACTOR = 100.0
 FLOAT_PACK_FACTOR_ERR = 0.001
 FLOAT_PACK_FACTOR_POS = 1000.0
 FLOAT_PACK_FACTOR_POS_ERR = 0.0001
+
+CLOCK_WINDOW_S = 1.0
+CLOCK_DRIFT_S = 0.15
+CLOCK_SETTLE_S = 1.0
 
 WAITING_ISLAND_SECS = 38
 TEA_KEY = bytes(range(1, 17))
@@ -381,6 +395,8 @@ MUSHROOM_ENERGY = {
 }
 
 HEAL_AMOUNTS = {101: 15, 102: 75, 103: 30, 500000002: 75}
+HEAL_PREPARE_MS = {102: 4000}
+AMMO_IDS = range(201, 209)
 ARMOR_UPGRADE_KIT = 705
 AIRDROP_FLARE = 1002
 VEST_UPGRADES = {307: 301, 301: 302, 302: 303, 303: 309}
@@ -396,6 +412,13 @@ ARMOR_SLOTS = {
 }
 SIDEARMS = (3, 9, 10, 20, 25)
 MELEE_WEAPONS = (16, 17, 27)
+BARE_HANDS = (1, *MELEE_WEAPONS)
+BUTTON_SLOTS = {
+    **dict.fromkeys((601, 602, 603), SLOT_EXPLOSIVE),
+    **dict.fromkeys((1001, 1002, 1003, 1004, 1005), SLOT_TACTICAL),
+    1201: SLOT_GLOO,
+    1401: SLOT_LANDMINE,
+}
 WEAPON_SLOTS = (SLOT_WEAPON_P1, SLOT_WEAPON_P2, SLOT_WEAPON_S1, SLOT_WEAPON_M1)
 STACKABLE = (601, 602, 603, 1201, 1401)
 LAUNCHER_ROUNDS = (22, 23, 31, 91)
@@ -410,6 +433,35 @@ ICEWALL_HALF_WIDTH = 1.25
 OIL_DRUM_HP = 85
 OIL_DRUM_BLAST = (6.0, 500.0, 100.0)
 
+HIGH_FALL_HEIGHT = 3.0
+FALL_DAMAGE_PER_METRE = 10.0
+STROP_FALL_DAMAGE_MAX = 50
+
+ACTION_START = 0
+ACTION_CANCEL = 1
+ACTION_END = 2
+ACTION_USE_MEDKIT = 1
+MAX_CLIP = 250
+GLOO_WALL = 1201
+SPECTATOR_TEAM_ID = 200
+WEAPON_TYPES = {
+    **dict.fromkeys((2, 6, 11, 12, 14, 18, 19, 24, 26, 28, 30), 0),
+    **dict.fromkeys((4, 21, 94), 1),
+    **dict.fromkeys((3, 9, 10, 20, 25), 2),
+    **dict.fromkeys((1, 16, 17, 27), 3),
+    **dict.fromkeys((5, 29), 4),
+    **dict.fromkeys((7, 8, 13, 15, 32), 6),
+    **dict.fromkeys((23, 31, 91), 7),
+    **dict.fromkeys((22,), 8),
+    **dict.fromkeys((92,), 10),
+    **dict.fromkeys((93,), 11),
+}
+LOADOUT_ITEMS = {1001: 500000005, 1002: 500000006, 1003: 500000007, 1004: 500000008, 1005: 500000009}
+FRAG_GRENADES = (601,)
+CUSTOM_ROLE_NONE, CUSTOM_ROLE_PLAYER, CUSTOM_ROLE_SPECTATOR, CUSTOM_ROLE_CREATOR = range(4)
+SPECTATOR_ITEM_IDS = ((102,), (601, 602, 603), (1002,), (1001,), (1003,), (1201,), (1401,), (1005,), (1004,))
+SPECTATOR_ITEM_KIND = {data_id: kind for kind, ids in enumerate(SPECTATOR_ITEM_IDS) for data_id in ids}
+
 KNOCK_PROTECT_S = 1.5
 KNOCK_BLEED = 3
 KNOCK_HP_SCALE = (1.0, 0.75, 0.5, 0.25)
@@ -421,6 +473,8 @@ AIRDROP_FLIGHT_S = 15.0
 AIRDROP_HEIGHT = 120.0
 AIRDROP_FALL_SPEED = 10.0
 ZOMBIE_SENSE_RANGE = 90.0
+PET_SYNC_RANGE = 90.0
+MAX_SYNCED_PETS = 24
 FIRE_AUDIBLE_RANGE = 260.0
 
 VEHICLE_ONBOARD = 1
@@ -446,7 +500,7 @@ VEHICLE_SPECS = {
 }
 
 GAMEPLAY_HANDLERS: dict[int, tuple[str, int, bool]] = {
-    UDP_PLAYER_STATE_SYNC: ("_on_player_state", 36, False),
+    UDP_PLAYER_STATE_SYNC: ("_on_player_state", 40, False),
     UDP_SYNC_SERVER_TIME: ("_on_time_echo", 4, False),
     UDP_VEHICLE_STATE_SYNC: ("_on_vehicle_state", 30, True),
     UDP_PASSENGER_STATE_SYNC: ("_on_passenger_state", 16, True),
@@ -477,6 +531,7 @@ GAMEPLAY_HANDLERS: dict[int, tuple[str, int, bool]] = {
     RUDP_VEHICLE_CONFIRM_CHANGE_SEAT: ("_on_confirm_seat", 2, True),
     RUDP_VEHICLE_CHANGE_PARACHUTE_STATE: ("_on_vehicle_parachute", 3, True),
     RUDP_EMOTION_ANIMATION: ("_on_emote", 4, False),
+    RUDP_PET_ACTION: ("_on_pet_action", 1, True),
     RUDP_PLAYER_DO_ACTION: ("_on_relay_action", 16, False),
     RUDP_USE_ACTIVE_SKILL: ("_on_start_skill", 8, True),
     RUDP_STOP_ACTIVE_SKILL: ("_on_stop_skill", 8, True),
@@ -491,8 +546,8 @@ GAMEPLAY_HANDLERS: dict[int, tuple[str, int, bool]] = {
     RUDP_STOP_RESCURE: ("_on_stop_rescue", 4, True),
     RUDP_TAKE_HEALING: ("_on_take_healing", 16, True),
     RUDP_MAPMARK_CHANGED: ("_on_map_mark", 9, True),
-    RUDP_SWITCH_OBSERVE: ("_on_observe", 0, False),
-    RUDP_SWITCH_CERTAIN_OBSERVE: ("_on_observe_certain", 0, False),
+    RUDP_SWITCH_OBSERVE: ("_on_observe_step", 1, False),
+    RUDP_SWITCH_CERTAIN_OBSERVE: ("_on_observe_certain", 4, False),
     RUDP_OBSERVER_LIKE: ("_on_like", 4, False),
     RUDP_PLAYER_QUIT_REQ: ("_on_quit", 0, False),
     RUDP_FORCE_SYNC_PLAYER_STATE: ("_on_force_sync", 0, False),
@@ -881,56 +936,20 @@ def build_match_stats_res(
     banner_id: int,
     head_pic: int,
     clothes: list[int],
+    income: bytes,
+    elite_pass: tuple[int, int, int, int],
     clan_name: str,
     nickname: str,
     level_before: int,
     level_after: int,
-    exp_before: int,
-    exp_after: int,
-    exp_gain: int,
-    coins_before: int,
-    coins_after: int,
-    coins_gain: int,
-    rank_before: int,
     rank_after: int,
     rp_before: int,
     rp_after: int,
-    rp_delta: int,
     killer: tuple[int, int, int] | None = None,
     killed_players: list[tuple[int, int, int]] | None = None,
     teammates: list[dict] | None = None,
 ) -> bytes:
     is_survive = 1 if rank == 1 else 0
-    coins_detail = _pb_varint(1, coins_gain) + _pb_varint(5, max(0, coins_gain // 4))
-    exp_detail = _pb_varint(1, exp_gain) + _pb_varint(5, max(0, exp_gain // 4))
-
-    income_parts = [
-        _pb_varint(1, exp_gain),
-        _pb_varint(2, coins_gain),
-        _pb_varint(3, max(0, rp_delta)),
-        _pb_varint(4, kills * 4),
-        _pb_varint(5, min(10, damage // 100)),
-        _pb_varint(6, level_before),
-        _pb_varint(7, level_after),
-        _pb_varint(8, exp_before),
-        _pb_varint(9, exp_after),
-        _pb_varint(10, coins_before),
-        _pb_varint(11, coins_after),
-        _pb_varint(12, coins_gain),
-        _pb_varint(13, 10000),
-        _pb_varint(14, max(0, rp_delta)),
-        _pb_varint(15, rp_delta),
-        _pb_varint(16, rp_before),
-        _pb_varint(17, rp_after),
-        _pb_varint(24, rank_before),
-        _pb_varint(25, rank_after),
-        _pb_varint(26, 1 if rank_after > rank_before else 0),
-        _pb_varint(27, 1 if match_mode == 2 else 0),
-        _pb_varint(28, 0),
-        _pb_bytes(49, coins_detail),
-        _pb_bytes(50, exp_detail),
-    ]
-    income_bytes = b"".join(income_parts)
 
     def _enc_match_player(aid: int, rp: int, dead_order: int) -> bytes:
         return _pb_varint(1, aid) + _pb_varint(2, rp) + _pb_varint(3, dead_order)
@@ -975,9 +994,10 @@ def build_match_stats_res(
             _pb_varint(36, rank_after),
             _pb_varint(37, game_mode),
             _pb_varint(38, map_id),
-            _pb_varint(39, 1),
-            _pb_varint(40, 0),
-            _pb_varint(41, 0),
+            _pb_varint(39, elite_pass[0]),
+            _pb_varint(40, elite_pass[1]),
+            _pb_varint(41, elite_pass[2]),
+            _pb_varint(44, elite_pass[3]),
             _pb_varint(46, max(1, rank)),
             _pb_varint(47, player_count),
             _pb_varint(48, 1),
@@ -1009,7 +1029,7 @@ def build_match_stats_res(
             _pb_varint(2, match_id),
             _pb_varint(5, level_before),
             _pb_varint(6, level_after),
-            _pb_bytes(7, income_bytes),
+            _pb_bytes(7, income),
             _pb_bytes(8, stats_bytes),
         ]
     )
@@ -1092,6 +1112,32 @@ class PendingSend:
     retries: int = 0
 
 
+class ClientClock:
+
+    def __init__(self) -> None:
+        self.settled: float | None = None
+        self.lowest = math.inf
+        self.window_end = 0.0
+
+    def reset(self) -> None:
+        self.settled = None
+        self.lowest = math.inf
+        self.window_end = 0.0
+
+    def observe(self, now: float, stamp_ms: int) -> bool:
+        if self.window_end <= 0.0:
+            self.window_end = now + CLOCK_WINDOW_S
+        self.lowest = min(self.lowest, now - stamp_ms / 1000.0)
+        if now < self.window_end:
+            return False
+        gap, self.lowest, self.window_end = self.lowest, math.inf, now + CLOCK_WINDOW_S
+        if self.settled is not None and abs(gap - self.settled) <= CLOCK_DRIFT_S:
+            return False
+        first = self.settled is None
+        self.settled = gap
+        return not first
+
+
 class PeerTransport:
 
     def __init__(self, addr: tuple[str, int], sock: socket.socket) -> None:
@@ -1110,6 +1156,7 @@ class PeerTransport:
         self.last_recv_at = time.monotonic()
         self.rtt = 0.0
         self.sync_sent: dict[int, float] = {}
+        self.clock = ClientClock()
 
     def send_raw(self, packet: UDPPacket) -> None:
         with self.lock:
@@ -1839,21 +1886,21 @@ class BattleConfig:
             waiting_sec = 36
             r1 = max(200, int(radius * 0.55))
             r2 = max(110, r1 // 2)
-            zones = [(40, 40, radius, r1), (45, 35, r1, r2), (35, 30, r2, 45), (25, 25, 45, 0)]
+            zones = [(75, 90, radius, r1), (60, 70, r1, r2), (45, 50, r2, 45), (35, 40, 45, 0)]
         elif is_speed:
             bot_count = 39
             player_max_hp = 600
             vehicle_max_hp = 600
             r1 = max(350, radius // 2)
-            zones = [(60, 55, radius, r1), (75, 50, r1, 180), (60, 40, 180, 70), (45, 35, 70, 0)]
+            zones = [(90, 120, radius, r1), (75, 80, r1, 180), (60, 60, 180, 70), (45, 45, 70, 0)]
         elif has_zombies:
             bot_count = 35
             r1 = max(450, radius // 2)
-            zones = [(70, 65, radius, r1), (90, 60, r1, 200), (70, 45, 200, 80), (50, 35, 80, 0)]
+            zones = [(130, 160, radius, r1), (90, 110, r1, 200), (75, 75, 200, 80), (55, 60, 80, 0)]
         else:
             bot_count = 49
             r1 = max(650, radius // 2)
-            zones = [(75, 85, radius, r1), (100, 75, r1, 320), (85, 60, 320, 150), (70, 45, 150, 60), (50, 35, 60, 0)]
+            zones = [(150, 180, radius, r1), (90, 120, r1, 320), (75, 90, 320, 150), (60, 70, 150, 60), (45, 50, 60, 0)]
 
         play_radius = radius * 1.05 if is_rush else radius
         loot_points = [p for p in terrain.loot_points if math.hypot(p[2] - cx, p[4] - cz) <= play_radius]
@@ -1955,6 +2002,7 @@ class Participant:
     rescuer_pid: int = 0
     rescue_start_t: float = 0.0
     likes: int = 0
+    tally: tally.Tally = field(default_factory=tally.Tally)
     kills: int = 0
     damage_dealt: int = 0
     headshots: int = 0
@@ -1962,6 +2010,8 @@ class Participant:
     knockdowns: int = 0
     times_knocked: int = 0
     moving_distance: float = 0.0
+    fall_from: float | None = None
+    fall_cap: int = 0
     item_on_hand: int = 1
     equipments: list[tuple[int, int, int]] = field(default_factory=list)
     inventory: dict[int, tuple[int, int, int]] = field(default_factory=dict)
@@ -1979,8 +2029,6 @@ class Participant:
     next_emote_t: float = 4.0
     firing: bool = False
     nav_path: list[tuple[float, float]] = field(default_factory=list)
-    pet_id: int = 0
-    pet_data_id: int = 0
     mind: object | None = None
 
     @property
@@ -2066,6 +2114,16 @@ class ZombieEntity:
     path_id: int = 0
 
 
+@dataclass
+class CustomMatch:
+    lobby_room_id: int
+    room_type: int
+    owner_id: int
+    max_members: int
+    death_spectate: bool
+    spectators: list[tuple[int, dict]] = field(default_factory=list)
+
+
 class MatchRoom:
 
     def __init__(
@@ -2079,11 +2137,9 @@ class MatchRoom:
         game_mode: int,
         match_mode: int,
         group_mode: int,
-        human_account_id: int,
-        human_profile: dict,
+        teams: list[list[tuple[int, dict]]],
         bots: list[Participant] | None = None,
-        humans: list[tuple[int, dict]] | None = None,
-        teams: list[list[tuple[int, dict]]] | None = None,
+        custom: CustomMatch | None = None,
     ) -> None:
         self.server = server
         self.cfg = server.cfg
@@ -2095,18 +2151,12 @@ class MatchRoom:
         self.game_mode = game_mode
         self.match_mode = match_mode
         self.group_mode = group_mode
-        if teams:
-            self.teams: list[list[tuple[int, dict]]] = [
-                [(int(a), dict(p)) for a, p in t] for t in teams if t
-            ]
-        elif humans:
-            self.teams = [[(int(a), dict(p)) for a, p in humans]]
-        else:
-            self.teams = [[(int(human_account_id), dict(human_profile))]]
+        self.teams: list[list[tuple[int, dict]]] = [[(int(a), dict(p)) for a, p in t] for t in teams if t]
         self.humans: list[tuple[int, dict]] = [pair for t in self.teams for pair in t]
-        self.human_account_id = self.humans[0][0]
-        self.human_profile = self.humans[0][1]
+        self.custom = custom
         self.spec = self.cfg.get_scene_spec(map_id, game_mode, match_mode)
+        if custom is not None:
+            self.spec["bot_count"] = custom.max_members - 1
         self.terrain: MapData = self.spec["terrain"]
         self.team_size = bot_ai.team_size_for_group_mode(group_mode)
 
@@ -2123,12 +2173,24 @@ class MatchRoom:
         self.next_uid = 1000
         self.next_container_id = RUNTIME_CONTAINER_BASE
         self.next_airdrop_id = 1
+        self.airdrop_caller = 0
+        self.airdrop_callers: dict[int, int] = {}
+        self.looted_airdrops: set[tuple[int, int]] = set()
+        self.kill_order = 0
+        self.blast_cause = 0
         self.next_zombie_id = 10_000
         self.human_player_id = bot_ai.make_player_id(1, 1)
 
         self.peers: dict[int, PeerTransport] = {}
         self.players: dict[int, Participant] = {}
         self.aid_to_pid: dict[int, int] = {}
+        self.spectators: dict[int, int] = {
+            int(aid): bot_ai.make_player_id(SPECTATOR_TEAM_ID, index)
+            for index, (aid, _) in enumerate(custom.spectators if custom else [], 1)
+        }
+        self.observing: dict[int, int] = {}
+        self.spectator_items: dict[int, list[int]] = {}
+        self.next_item_count_t = 0.0
 
         self.pickups = PickupStore()
         self.containers: dict[int, tuple[int, tuple[float, float, float], list[int]]] = {}
@@ -2147,6 +2209,9 @@ class MatchRoom:
         self.zone = SafeZone(self.spec["zones"], self.spec["center"], self.terrain)
         self.danger: DangerZone | None = None
         self.next_time_sync_t = 0.0
+        self.pets: dict[int, companions.Companion] = {}
+        self.next_pet_sync_t = 0.0
+        self.fire_stops: dict[int, float] = {}
         self.next_loot_sort_t = 0.0
         self.next_airdrop_t = 60.0 if self.spec["is_rush"] else 100.0
         self.next_bomb_t = random.uniform(95.0, 140.0)
@@ -2156,7 +2221,11 @@ class MatchRoom:
 
         self._init_participants(bots)
         if self.room_type == ROOM_BATTLE:
+            self._spawn_pets()
             self._init_world_entities()
+
+    def accounts(self) -> list[int]:
+        return [aid for aid, _ in self.humans] + list(self.spectators)
 
     def _alloc_uid(self) -> int:
         self.next_uid += 1
@@ -2246,8 +2315,6 @@ class MatchRoom:
                 inventory={fist_uid: (1, 1, 0)},
                 target_pos=land_target,
                 eject_t=eject_t,
-                pet_id=src.pet_id,
-                pet_data_id=src.pet_data_id,
             )
             clone.inventory[self._alloc_uid()] = (102, 1, 0)
             if self.spec["is_speed"]:
@@ -2272,14 +2339,15 @@ class MatchRoom:
 
     def vehicle_pose(self, data_id: int, x: float, z: float, yaw: float) -> tuple[list[float], tuple[float, float, float, float]]:
         ground = self.terrain.ground
-        slope_x = (ground(x + 1.0, z) - ground(x - 1.0, z)) * 0.5
-        slope_z = (ground(x, z + 1.0) - ground(x, z - 1.0)) * 0.5
+        height = ground(x, z)
+        slope_x = min(ground(x + 1.0, z) - height, height - ground(x - 1.0, z), key=abs)
+        slope_z = min(ground(x, z + 1.0) - height, height - ground(x, z - 1.0), key=abs)
         ride = VEHICLE_SPECS[data_id].ride_height
         length = math.sqrt(slope_x * slope_x + slope_z * slope_z + 1.0)
         nx, ny, nz = -slope_x / length, 1.0 / length, -slope_z / length
         half = math.sqrt(max(1e-6, (1.0 + ny) * 0.5))
         tilt = (nz / (2.0 * half), 0.0, -nx / (2.0 * half), half)
-        pos = [x + nx * ride, ground(x, z) + ny * ride, z + nz * ride]
+        pos = [x + nx * ride, height + ny * ride, z + nz * ride]
         return pos, _quat_mul(tilt, yaw_to_quat(yaw))
 
     def _vehicle_spots(self, limit: int) -> list[tuple[float, float]]:
@@ -2497,15 +2565,23 @@ class MatchRoom:
             if hp is None or ((hp.pos[0] - x) ** 2 + (hp.pos[2] - z) ** 2) <= r2:
                 peer.send_msg(cmd, payload, reliable=reliable)
 
+    def _custom_role(self, account_id: int) -> int:
+        if self.custom is None:
+            return CUSTOM_ROLE_NONE
+        if account_id in self.spectators:
+            return CUSTOM_ROLE_SPECTATOR
+        return CUSTOM_ROLE_CREATOR if account_id == self.custom.owner_id else CUSTOM_ROLE_PLAYER
+
     def send_initial_snapshot(self, peer: PeerTransport, account_id: int) -> None:
         with self.lock:
             human = self.players.get(self.aid_to_pid.get(account_id, 0))
-            if human is None:
+            if human is None and account_id not in self.spectators:
                 return
             in_battle = self.room_type == ROOM_BATTLE
             if in_battle:
                 self._start_battle_clock()
-            human.joined = True
+            if human is not None:
+                human.joined = True
             tick = self.tick_50hz()
             al_start, al_end = self.spec["airline"]
             remaining_ms = max(1, self.waiting_countdown_s - self.elapsed_s()) * 1000
@@ -2520,12 +2596,18 @@ class MatchRoom:
                 airline_start_offset=0 if (not in_battle or self.spec["is_rush"]) else 500,
                 airline_start=al_start,
                 airline_end=al_end,
+                custom_room_role=self._custom_role(account_id),
+                custom_room_type=self.custom.room_type if self.custom else 0,
             )
             peer.send_msg(RUDP_JOIN_MATCH, jm)
 
-            ordered = [human] + [p for p in self.players.values() if p is not human and (p.alive or not in_battle)]
+            others = [p for p in self.players.values() if p is not human and (p.alive or not in_battle)]
+            ordered = others if human is None else [human, *others]
+            if human is None:
+                self._send_spectator_join(peer, account_id, tick)
             self._send_players(peer, ordered, tick)
-            self._send_team_info(peer, human)
+            if human is not None:
+                self._send_team_info(peer, human)
             self._send_replication(peer, ordered)
 
             gri: list[tuple[int, int, int | float | bool]] = [(REP_UINT8, 0, self.alive_count())]
@@ -2533,9 +2615,12 @@ class MatchRoom:
                 rem = min(255, remaining_ms // 1000)
                 gri += [(REP_UINT8, 1, rem), (REP_UINT8, 2, rem)]
             peer.send_msg(RUDP_VAR_SYNC_GRI_DATA, encode_gri_sync(gri))
-            self._send_inventory(human)
+            if human is not None:
+                self._send_inventory(human)
             if in_battle:
-                self._send_battle_world(peer, human, ordered)
+                self._send_battle_world(peer, account_id, ordered)
+            if in_battle and human is None:
+                self._send_spectator_state(peer)
             peer.send_msg(RUDP_JOIN_MATCH_FINISHED, b"")
             logging.info(
                 "BATTLE %s sent initial snapshot room=%d players=%d vehicles=%d pickups=%d zombies=%d",
@@ -2546,6 +2631,69 @@ class MatchRoom:
                 len(self.pickups),
                 len(self.zombies),
             )
+
+    def _send_spectator_join(self, peer: PeerTransport, account_id: int, tick: int) -> None:
+        w = BinWriter()
+        w.u64(account_id)
+        w.u32(self.spectators[account_id])
+        w.u32(tick)
+        peer.send_msg(RUDP_SPECTATOR_JOIN, w.bytes())
+
+    def _send_spectator_state(self, peer: PeerTransport) -> None:
+        dead = [p for p in self.players.values() if not p.alive]
+        if dead:
+            w = BinWriter()
+            w.i32(len(dead))
+            for p in dead:
+                w.u32(p.player_id)
+                w.string(p.nickname)
+                w.string("")
+                w.u32(0)
+                w.u32(p.kills)
+                w.u32(p.team_id)
+            peer.send_msg(RUDP_SPECTATOR_REJOIN_DEADPLAYERINFO, w.bytes())
+        alive = [p for p in self.players.values() if p.alive]
+        w = BinWriter()
+        w.i32(len(alive))
+        for p in alive:
+            counts = self._spectator_counts(p)
+            w.u32(p.player_id)
+            w.i32(len(counts))
+            for count in counts:
+                w.i32(count)
+        peer.send_msg(RUDP_SPECTATOR_JOIN_ITEM_COUNT_SYNC, w.bytes())
+
+    def _spectator_counts(self, p: Participant) -> list[int]:
+        totals = [0] * len(SPECTATOR_ITEM_IDS)
+        for data_id, count, _ in p.inventory.values():
+            kind = SPECTATOR_ITEM_KIND.get(data_id)
+            if kind is not None:
+                totals[kind] += count
+        return totals
+
+    def _step_spectator_items(self) -> None:
+        if not self.spectators or self.elapsed < self.next_item_count_t:
+            return
+        self.next_item_count_t = self.elapsed + 1.0
+        watchers = [peer for aid, peer in self.peers.items() if aid in self.spectators]
+        for p in self.players.values():
+            counts = self._spectator_counts(p)
+            known = self.spectator_items.get(p.player_id, [0] * len(counts))
+            self.spectator_items[p.player_id] = counts
+            for kind, (before, after) in enumerate(zip(known, counts)):
+                if before == after:
+                    continue
+                w = BinWriter()
+                w.u32(p.player_id)
+                w.i32(after)
+                w.u32(kind)
+                for peer in watchers:
+                    peer.send_msg(RUDP_SPECTATOR_ITEM_COUNT_SYNC, w.bytes())
+
+    def _viewpoint(self, account_id: int) -> list[float]:
+        pid = self.aid_to_pid.get(account_id) or self.observing.get(account_id, 0)
+        viewed = self.players.get(pid) or next((p for p in self.players.values() if p.alive), None)
+        return viewed.pos if viewed else [self.zone.outer_center[0], 0.0, self.zone.outer_center[1]]
 
     def _send_players(self, peer: PeerTransport, ordered: list[Participant], tick: int) -> None:
         for p in ordered:
@@ -2567,6 +2715,7 @@ class MatchRoom:
                 vehicle_data_id=p.vehicle_data_id,
                 vehicle_parachute_state=v.parachute_state if v else 0,
                 tick_count=tick,
+                custom_room_index=p.team_id if self.custom else 0,
                 profile=p.profile,
             )
             peer.send_msg(RUDP_PLAYER_JOIN, pj)
@@ -2618,7 +2767,7 @@ class MatchRoom:
         for i in range(0, len(pri_list), 20):
             peer.send_msg(RUDP_VAR_SYNC_PRI_DATA, encode_pri_sync(pri_list[i:i + 20]))
 
-    def _send_battle_world(self, peer: PeerTransport, human: Participant, ordered: list[Participant]) -> None:
+    def _send_battle_world(self, peer: PeerTransport, account_id: int, ordered: list[Participant]) -> None:
         rows = [
             (v.vehicle_id, v.data_id, tuple(v.pos), v.quat, v.is_dead, list(v.seats.items()))
             for v in self.vehicles.values()
@@ -2634,20 +2783,19 @@ class MatchRoom:
         for mine in self.landmines.values():
             peer.send_msg(RUDP_LANDMINE_ADD, self._encode_landmine(mine))
 
-        self.loot_queues[human.user_id] = list(self.containers)
-        self._sort_loot_queue(human)
-        self._stream_loot(human.user_id, peer, 20)
+        self.loot_queues[account_id] = list(self.containers)
+        self._sort_loot_queue(account_id)
+        self._stream_loot(account_id, peer, 20)
 
-        pets = [p for p in ordered if p.pet_id > 0]
-        if pets:
+        if self.pets:
             pw = BinWriter()
-            pw.i32(len(pets))
-            for p in pets:
-                pw.u32(p.pet_id)
-                pw.u32(p.pet_data_id)
-                pw.u32(p.player_id)
-                pw.u8(1)
-                pw.string(f"Pet{p.player_id}")
+            pw.i32(len(self.pets))
+            for pet in self.pets.values():
+                pw.u32(pet.pet_id)
+                pw.u32(pet.data_id)
+                pw.u32(pet.owner_id)
+                pw.u8(pet.level)
+                pw.string(pet.name)
             peer.send_msg(RUDP_PET_CREATE_BATCH, pw.bytes())
 
         z_rows = [
@@ -2661,9 +2809,9 @@ class MatchRoom:
             aw.u8(len(z_rows))
             peer.send_msg(RUDP_NOTIFY_AI_INFO, aw.bytes())
 
-    def _sort_loot_queue(self, human: Participant) -> None:
-        x, z = human.pos[0], human.pos[2]
-        self.loot_queues[human.user_id].sort(
+    def _sort_loot_queue(self, account_id: int) -> None:
+        x, _, z = self._viewpoint(account_id)
+        self.loot_queues[account_id].sort(
             key=lambda cid: -((self.containers[cid][1][0] - x) ** 2 + (self.containers[cid][1][2] - z) ** 2)
         )
 
@@ -2691,14 +2839,41 @@ class MatchRoom:
             if self.ended:
                 return
             if pkt.cmd == UDP_CMD_LONGTIMENOSEE:
+                peer.clock.reset()
                 peer.send_server_time(self.tick_50hz())
                 return
             if pkt.cmd == RUDP_JOIN_MATCH:
                 self._on_c2s_join_match(peer, pkt.data)
                 return
             human = self.players.get(self.aid_to_pid.get(peer.account_id, 0))
-            if human is not None and not human.is_bot and self.peers.get(peer.account_id) is peer:
+            if self.peers.get(peer.account_id) is not peer:
+                return
+            if peer.account_id in self.spectators:
+                self._dispatch_spectator_cmd(peer, pkt.cmd, pkt.data)
+            elif human is not None and not human.is_bot:
                 self._dispatch_gameplay_cmd(peer, human, pkt.cmd, pkt.data)
+
+    def _dispatch_spectator_cmd(self, peer: PeerTransport, cmd: int, data: bytes) -> None:
+        r = BinReader(data)
+        if cmd == RUDP_SWITCH_OBSERVE and data:
+            self._observe_step(peer, None, r.bool())
+        elif cmd == RUDP_SWITCH_CERTAIN_OBSERVE and len(data) >= 4:
+            self._observe(peer, None, r.u32())
+        elif cmd == RUDP_PLAYER_QUIT_REQ:
+            self._reply_quit(peer, r)
+            self._quit_spectator(peer.account_id)
+        elif cmd == UDP_SYNC_SERVER_TIME and len(data) >= 4:
+            peer.on_time_echo(r.u32())
+        elif cmd == RUDP_OBSERVER_LIKE and len(data) >= 4:
+            self._like(r.u32())
+
+    def _quit_spectator(self, account_id: int) -> None:
+        self.peers.pop(account_id, None)
+        self.loot_queues.pop(account_id, None)
+        self.observing.pop(account_id, None)
+        self.server.forget_account(self, account_id)
+        if not self.ended and not self.peers:
+            self.close()
 
     def drop_peer(self, peer: PeerTransport) -> None:
         with self.lock:
@@ -2708,8 +2883,8 @@ class MatchRoom:
     def _on_c2s_join_match(self, peer: PeerTransport, data: bytes) -> None:
         r = BinReader(data)
         user_id = r.u64()
-        if user_id not in self.aid_to_pid:
-            if len(self.humans) > 1:
+        if user_id not in self.aid_to_pid and user_id not in self.spectators:
+            if len(self.humans) != 1 or self.custom is not None:
                 logging.warning("UDP JoinMatch_Req from unknown account=%d room=%d", user_id, self.room_id)
                 return
             self.aid_to_pid[user_id] = self.human_player_id
@@ -2740,9 +2915,14 @@ class MatchRoom:
         state = r.u8()
         pose = r.u8()
         aim = r.vec3()
+        if r.remaining() >= 5:
+            r.u8()
+            if peer.clock.observe(time.monotonic(), r.u32()):
+                peer.send_server_time(self.tick_50hz())
         if not human.alive:
             return
         travelled = math.hypot(pos[0] - human.pos[0], pos[2] - human.pos[2])
+        fallen, cap = self._track_fall(human, pos[1], state)
         human.pos = list(pos)
         human.rot = list(rot)
         human.vel = list(vel)
@@ -2751,6 +2931,27 @@ class MatchRoom:
         human.aim_xz = aim[1]
         if travelled < 80.0 and self.room_type == ROOM_BATTLE and state != PHYSX_ONBOARD:
             human.moving_distance += travelled
+            human.tally.add(tally.MOVE, travelled)
+            if human.vehicle_id:
+                human.tally.add(tally.MOVE_CAR, travelled)
+            elif state in MOVE_CONDITIONS:
+                human.tally.add(MOVE_CONDITIONS[state], travelled)
+        damage = min(cap, int((fallen - HIGH_FALL_HEIGHT) * FALL_DAMAGE_PER_METRE))
+        if damage > 0 and self.room_type == ROOM_BATTLE and not self.ended:
+            self._apply_damage(None, human, damage, 0, HIT_NONE)
+
+    def _track_fall(self, human: Participant, y: float, state: int) -> tuple[float, int]:
+        if state == PHYSX_FALLING:
+            if human.fall_from is None and human.physx_state in (PHYSX_WALKING, PHYSX_ONSTROP):
+                human.fall_from = human.pos[1]
+                human.fall_cap = STROP_FALL_DAMAGE_MAX if human.physx_state == PHYSX_ONSTROP else human.max_hp
+            if human.fall_from is not None:
+                human.fall_from = max(human.fall_from, y)
+            return 0.0, 0
+        start, human.fall_from = human.fall_from, None
+        if start is None or state != PHYSX_WALKING:
+            return 0.0, 0
+        return start - y, human.fall_cap
 
     def _on_time_echo(self, peer: PeerTransport, human: Participant, r: BinReader) -> None:
         peer.on_time_echo(r.u32())
@@ -2780,9 +2981,8 @@ class MatchRoom:
         target = self.players.get(target_id)
         if target is not None:
             if target is not human:
-                self._apply_damage(human, target, dmg, weapon_did, hit_part, notify_peer=peer)
+                self._apply_damage(human, target, dmg, weapon_did, hit_part, client_hit=True)
         elif target_id in self.zombies:
-            self._show_damage(peer, human.player_id, target_id, dmg, hit_part, weapon_did)
             self._damage_zombie(self.zombies[target_id], dmg, human, weapon_did, hit_part)
         elif target_id in self.icewalls:
             self.damage_icewall(target_id, dmg)
@@ -2811,7 +3011,9 @@ class MatchRoom:
         w.u32(drum_id)
         self._broadcast_rudp(RUDP_OILDRUMS_BROKEN, w.bytes())
         if self._within_reach(human, pos, 400.0):
+            self.blast_cause = tally.KILL_OILDRUM
             self.blast(pos, *OIL_DRUM_BLAST, human, weapon_did)
+            self.blast_cause = 0
 
     def _within_reach(self, human: Participant, pos, reach: float) -> bool:
         if human.vehicle_id:
@@ -2835,17 +3037,24 @@ class MatchRoom:
         if slot is not None:
             self._swap_out(peer, human, slot)
             human.inventory[it.unique_id] = (it.data_id, it.count, it.runtime_value)
+            self._send_item(human, it.unique_id)
         else:
-            self._stack_item(human, it)
-        pw = BinWriter()
-        pw.u32(human.player_id)
-        pw.u32(it.unique_id)
-        pw.u32(it.data_id)
-        pw.u32(it.count)
-        pw.u32(it.runtime_value)
-        peer.send_msg(RUDP_PICKUP_INVENTORY, pw.bytes())
+            self._send_item(human, self._stack_item(human, it))
         if slot is not None:
             self._equip_item(human, slot, it.unique_id, it.data_id, it.runtime_value)
+
+    def _send_item(self, human: Participant, uid: int) -> None:
+        peer = self.peers.get(human.user_id)
+        if peer is None:
+            return
+        did, count, rtv = human.inventory[uid]
+        pw = BinWriter()
+        pw.u32(human.player_id)
+        pw.u32(uid)
+        pw.u32(did)
+        pw.u32(count)
+        pw.u32(rtv)
+        peer.send_msg(RUDP_PICKUP_INVENTORY, pw.bytes())
 
     def _choose_pickup_slot(self, human: Participant, data_id: int) -> int | None:
         slot = ARMOR_SLOTS.get(data_id) or self.auto_equip_slot(human, data_id)
@@ -2877,14 +3086,14 @@ class MatchRoom:
         elif slot == SLOT_HELMET:
             rtv = human.helmet_durability
         human.equipments = [e for e in human.equipments if e[2] != uid]
+        self._confirm_left(peer, uid, 0)
         self._detach_all(human, uid)
-        self._confirm_drop(peer, uid, cnt)
         self._place_drop(PickupItem(uid, did, cnt, tuple(human.pos), runtime_value=max(0, rtv)))
 
-    def _confirm_drop(self, peer: PeerTransport, uid: int, count: int) -> None:
+    def _confirm_left(self, peer: PeerTransport, uid: int, left: int) -> None:
         dw = BinWriter()
         dw.u32(uid)
-        dw.u32(count)
+        dw.u32(left)
         dw.u8(0)
         peer.send_msg(RUDP_DROP_INVENTORY, dw.bytes())
 
@@ -2893,6 +3102,7 @@ class MatchRoom:
             if owner_uid == weapon_uid:
                 human.attachments.remove((uid, did, cnt, owner_uid))
                 human.inventory[uid] = (did, cnt, 0)
+                self._send_item(human, uid)
 
     def _on_drop(self, peer: PeerTransport, human: Participant, r: BinReader) -> None:
         uid = r.u32()
@@ -2909,13 +3119,13 @@ class MatchRoom:
             if worn is not None:
                 self._swap_out(peer, human, worn)
                 self._broadcast_unequip(human, worn, uid)
-                self._send_inventory(human)
+                self._refill_button(human, worn, uid)
                 return
             del human.inventory[uid]
         else:
             human.inventory[uid] = (did, held - count, rtv)
             drop_uid = self._alloc_uid()
-        self._confirm_drop(peer, uid, count)
+        self._confirm_left(peer, uid, max(0, held - count))
         self._place_drop(PickupItem(drop_uid, did, count, tuple(human.pos), runtime_value=rtv))
 
     def _on_equip(self, peer: PeerTransport, human: Participant, r: BinReader) -> None:
@@ -2949,10 +3159,46 @@ class MatchRoom:
         r.u32()
         self.hold_item(human, r.u32())
 
+    def _consume(self, human: Participant, uid: int, count: int) -> None:
+        did, held, rtv = human.inventory[uid]
+        left = max(0, held - count)
+        if left:
+            human.inventory[uid] = (did, left, rtv)
+            return
+        del human.inventory[uid]
+        slot = next((s for s, _, u in human.equipments if u == uid), None)
+        if slot is not None:
+            human.equipments = [e for e in human.equipments if e[2] != uid]
+            self._refill_button(human, slot, uid)
+
+    def _spend(self, peer: PeerTransport, human: Participant, uid: int) -> None:
+        left = human.inventory[uid][1] - 1
+        self._confirm_left(peer, uid, max(0, left))
+        self._consume(human, uid, 1)
+
+    def _refill_button(self, human: Participant, slot: int, old_uid: int) -> None:
+        spare = next(((u, d, rtv) for u, (d, _, rtv) in human.inventory.items() if BUTTON_SLOTS.get(d) == slot), None)
+        if spare is not None:
+            uid, did, rtv = spare
+            self._equip_item(human, slot, uid, did, rtv)
+        else:
+            self._broadcast_unequip(human, slot, old_uid)
+
     def _on_try_use(self, peer: PeerTransport, human: Participant, r: BinReader) -> None:
         uid = r.u32()
         r.u32()
-        self._broadcast_try_use(human, human.inventory.get(uid, (0, 0, 0))[0], r.u32())
+        did = human.inventory.get(uid, (0, 0, 0))[0]
+        self._broadcast_try_use(human, did, r.u32())
+        if did in HEAL_AMOUNTS:
+            self._broadcast_action(human, ACTION_START, ACTION_USE_MEDKIT, HEAL_PREPARE_MS.get(did, 0), exclude_self=True)
+
+    def _broadcast_action(self, p: Participant, state: int, kind: int, duration_ms: int, *, exclude_self: bool = False) -> None:
+        w = BinWriter()
+        w.u32(p.player_id)
+        w.u32(state)
+        w.u32(kind)
+        w.u32(duration_ms)
+        self._broadcast_rudp(RUDP_PLAYER_DO_ACTION, w.bytes(), exclude_aid=p.user_id if exclude_self else None)
 
     def _broadcast_try_use(self, p: Participant, data_id: int, tick: int) -> None:
         uw = BinWriter()
@@ -2968,14 +3214,17 @@ class MatchRoom:
         self._broadcast_rudp(RUDP_CANCELUSE_INVENTORY, cw.bytes())
 
     def _on_cancel_use(self, peer: PeerTransport, human: Participant, r: BinReader) -> None:
-        self._broadcast_cancel_use(human, human.inventory.get(r.u32(), (0, 0, 0))[0])
+        did = human.inventory.get(r.u32(), (0, 0, 0))[0]
+        self._broadcast_cancel_use(human, did)
+        if did in HEAL_AMOUNTS:
+            self._broadcast_action(human, ACTION_CANCEL, ACTION_USE_MEDKIT, 0, exclude_self=True)
 
     def _on_use(self, peer: PeerTransport, human: Participant, r: BinReader) -> None:
         uid = r.u32()
         count = max(1, r.u32())
         if uid not in human.inventory:
             return
-        did, held, rtv = human.inventory[uid]
+        did = human.inventory[uid][0]
         if did in HEAL_AMOUNTS:
             self.heal(human, HEAL_AMOUNTS[did])
         elif did == ARMOR_UPGRADE_KIT:
@@ -2983,15 +3232,21 @@ class MatchRoom:
                 return
         elif did == AIRDROP_FLARE:
             self.next_airdrop_t = min(self.next_airdrop_t, self.elapsed)
+            self.airdrop_caller = human.player_id
         elif did == 1401:
             x, _y, z = human.pos
             self._add_landmine(human, self._alloc_uid(), (x, self.terrain.ground(x, z), z))
-        if count >= held:
-            del human.inventory[uid]
-        else:
-            human.inventory[uid] = (did, held - count, rtv)
-        self._broadcast_cancel_use(human, did)
-        self._send_inventory(human)
+        if did in LOADOUT_ITEMS:
+            human.tally.add(tally.LOADOUT, 1, LOADOUT_ITEMS[did])
+        elif did in HEAL_AMOUNTS:
+            human.tally.add(tally.HP_PACK)
+        elif did == ARMOR_UPGRADE_KIT:
+            human.tally.add(tally.ITEM_COLLECT, 1, did)
+        self._consume(human, uid, count)
+        if did in HEAL_AMOUNTS:
+            self._broadcast_action(human, ACTION_END, ACTION_USE_MEDKIT, 0)
+        if did not in AMMO_IDS:
+            self._broadcast_cancel_use(human, did)
 
     def _upgrade_vest(self, p: Participant) -> bool:
         worn = next(((d, u) for s, d, u in p.equipments if s == SLOT_VEST), None)
@@ -2999,8 +3254,14 @@ class MatchRoom:
         if better is None:
             return False
         durability = EQUIPMENT_DURABILITY[better]
-        p.inventory[worn[1]] = (better, 1, durability)
-        self._equip_item(p, SLOT_VEST, worn[1], better, durability)
+        uid = self._alloc_uid()
+        p.inventory.pop(worn[1], None)
+        p.inventory[uid] = (better, 1, durability)
+        self._send_item(p, uid)
+        self._equip_item(p, SLOT_VEST, uid, better, durability)
+        peer = self.peers.get(p.user_id)
+        if peer is not None:
+            self._confirm_left(peer, worn[1], 0)
         return True
 
     def _on_start_reload(self, peer: PeerTransport, human: Participant, r: BinReader) -> None:
@@ -3016,23 +3277,14 @@ class MatchRoom:
         uid = r.u32()
         if uid not in human.inventory:
             return
-        did, cnt, old_clip = human.inventory[uid]
-        _name, base_clip, ammo_did, _dmg = WEAPON_META.get(did, ("gun", 30, 0, 25))
-        target_clip = reported if reported > 0 else base_clip
-        if ammo_did > 0:
-            clip = old_clip + human.take_item(ammo_did, max(0, target_clip - old_clip))
-        else:
-            clip = target_clip
+        did, cnt, _clip = human.inventory[uid]
+        base_clip = WEAPON_META.get(did, ("gun", 30, 0, 25))[1]
+        clip = min(MAX_CLIP, reported) if reported > 0 else base_clip
         human.inventory[uid] = (did, cnt, clip)
-        aw = BinWriter()
-        aw.u32(uid)
-        aw.u32(clip)
-        peer.send_msg(RUDP_WEAPON_AMMO_IN_CLIP_SYNC, aw.bytes())
         sr = BinWriter()
         sr.u32(human.player_id)
         sr.i32(clip)
-        self._broadcast_rudp(RUDP_STOP_RELOAD, sr.bytes())
-        self._send_inventory(human)
+        self._broadcast_rudp(RUDP_STOP_RELOAD, sr.bytes(), exclude_aid=human.user_id)
 
     def _broadcast_attachment(
         self, human: Participant, weapon_uid: int, old: tuple[int, int], new: tuple[int, int], thermal: bool, switched: bool
@@ -3218,11 +3470,7 @@ class MatchRoom:
                 uid = next((u for u, (d, _, _) in human.inventory.items() if d == did), 0)
             if not uid:
                 return
-            _did, held, rtv = human.inventory[uid]
-            if held <= 1:
-                del human.inventory[uid]
-            else:
-                human.inventory[uid] = (did, held - 1, rtv)
+            self._spend(peer, human, uid)
         if did == 1401:
             x, z = origin[0], origin[2]
             self._add_landmine(human, self._alloc_uid(), (x, self.terrain.ground(x, z), z))
@@ -3235,10 +3483,16 @@ class MatchRoom:
         pos = r.vec3_pos()
         quat = r.quat()
         platform = r.u8()
-        if not human.fighting_fit or not self._within_reach(human, pos, 12.0) or not human.take_item(1201):
+        if not human.fighting_fit or not self._within_reach(human, pos, 12.0):
+            return
+        held = human.item_on_hand
+        if human.inventory.get(held, (0, 0, 0))[0] != GLOO_WALL:
+            held = next((u for u, (d, _, _) in human.inventory.items() if d == GLOO_WALL), 0)
+        if not held:
             return
         self._add_icewall(human, wall_type, pos, quat, platform)
-        self._send_inventory(human)
+        human.tally.add(tally.ICE_WALL)
+        self._spend(peer, human, held)
 
     def _on_open_door(self, peer: PeerTransport, human: Participant, r: BinReader) -> None:
         door_id = r.u16()
@@ -3248,11 +3502,7 @@ class MatchRoom:
         self._sync_vars(rep_id, (REP_BOOL, 0, opened))
 
     def _on_get_on_strop(self, peer: PeerTransport, human: Participant, r: BinReader) -> None:
-        strop_id = r.u16()
-        tick = self.tick_50hz()
-        for other in self.peers.values():
-            other.send_server_time(tick, reliable=True)
-        self._broadcast_strop(RUDP_GETON_STROP, strop_id, human, tick * 20)
+        self._broadcast_strop(RUDP_GETON_STROP, r.u16(), human, self.tick_ms() + int(peer.rtt * 500.0))
 
     def _on_get_off_strop(self, peer: PeerTransport, human: Participant, r: BinReader) -> None:
         self._broadcast_strop(RUDP_GETOFF_STROP, r.u16(), human, self.tick_ms())
@@ -3300,32 +3550,57 @@ class MatchRoom:
             if mate_peer is not None:
                 mate_peer.send_msg(RUDP_MAPMARK_CHANGED, w.bytes())
 
-    def _on_observe(self, peer: PeerTransport, human: Participant, r: BinReader) -> None:
-        self._switch_observe(RUDP_SWITCH_OBSERVE, peer, human, r)
+    def _on_observe_step(self, peer: PeerTransport, human: Participant, r: BinReader) -> None:
+        self._observe_step(peer, human, r.bool())
 
     def _on_observe_certain(self, peer: PeerTransport, human: Participant, r: BinReader) -> None:
-        self._switch_observe(RUDP_SWITCH_CERTAIN_OBSERVE, peer, human, r)
+        self._observe(peer, human, r.u32())
 
-    def _switch_observe(self, cmd: int, peer: PeerTransport, human: Participant, r: BinReader) -> None:
-        wanted = r.u32() if r.remaining() >= 4 else 0
-        pool = [p for p in self.teammates(human) if p.alive] or [p for p in self.players.values() if p.alive and p is not human]
-        if not pool:
+    def _observable(self, viewer: Participant | None) -> list[Participant]:
+        alive = [p for p in self.players.values() if p.alive and p is not viewer]
+        if viewer is None:
+            return alive
+        mates = [p for p in alive if p.team_id == viewer.team_id]
+        if mates or (self.custom is not None and not self.custom.death_spectate):
+            return mates
+        return alive
+
+    def _observe_step(self, peer: PeerTransport, viewer: Participant | None, forward: bool) -> None:
+        pool = sorted(p.player_id for p in self._observable(viewer))
+        current = self.observing.get(peer.account_id, 0)
+        if forward:
+            wanted = next((pid for pid in pool if pid > current), pool[0] if pool else 0)
+        else:
+            wanted = next((pid for pid in reversed(pool) if pid < current), pool[-1] if pool else 0)
+        self._observe(peer, viewer, wanted)
+
+    def _observe(self, peer: PeerTransport, viewer: Participant | None, wanted: int) -> None:
+        if viewer is not None and viewer.alive:
             return
-        chosen = next((p for p in pool if p.player_id == wanted), pool[0])
-        ow = BinWriter()
-        ow.u32(chosen.player_id)
-        peer.send_msg(cmd, ow.bytes())
+        found = any(p.player_id == wanted for p in self._observable(viewer))
+        if found:
+            self.observing[peer.account_id] = wanted
+        w = BinWriter()
+        w.bool(found)
+        w.u32(wanted if found else 0)
+        peer.send_msg(RUDP_SWITCH_OBSERVE, w.bytes())
 
     def _on_like(self, peer: PeerTransport, human: Participant, r: BinReader) -> None:
-        target = self.players.get(r.u32())
+        self._like(r.u32())
+
+    def _like(self, player_id: int) -> None:
+        target = self.players.get(player_id)
         if target is not None:
             target.likes += 1
             self._sync_vars(target.rep_id, (REP_UINT8, PRI_LIKED_COUNT, min(255, target.likes)))
 
-    def _on_quit(self, peer: PeerTransport, human: Participant, r: BinReader) -> None:
+    def _reply_quit(self, peer: PeerTransport, r: BinReader) -> None:
         qw = BinWriter()
         qw.u8(r.u8() if r.remaining() else 0)
         peer.send_msg(RUDP_PLAYER_QUIT_RES, qw.bytes())
+
+    def _on_quit(self, peer: PeerTransport, human: Participant, r: BinReader) -> None:
+        self._reply_quit(peer, r)
         if self.room_type == ROOM_BATTLE:
             self._quit_player(human)
 
@@ -3350,6 +3625,9 @@ class MatchRoom:
         slot = ARMOR_SLOTS.get(data_id)
         if slot is not None:
             return slot if self._is_upgrade(p, slot, data_id) else None
+        slot = BUTTON_SLOTS.get(data_id)
+        if slot is not None:
+            return None if p.equipped(slot) else slot
         if data_id not in WEAPON_META or data_id == 1:
             return None
         occupied = {s: d for s, d, _ in p.equipments}
@@ -3388,9 +3666,8 @@ class MatchRoom:
         elif slot_id == SLOT_HELMET:
             p.helmet_durability = runtime_val or EQUIPMENT_DURABILITY.get(did, 0)
             self._sync_vars(p.rep_id, (REP_UINT64, PRI_HELMET_DURABILITY, p.helmet_durability))
-        elif is_weapon:
-            p.item_on_hand = uid
-            self._sync_vars(p.rep_id, (REP_UINT64, PRI_ITEM_ON_HAND, did))
+        elif is_weapon and (p.is_bot or p.item_on_hand not in p.inventory or p.inventory[p.item_on_hand][0] in BARE_HANDS):
+            self.hold_item(p, uid)
 
     def hold_item(self, p: Participant, uid: int) -> None:
         if p.item_on_hand == uid or uid not in p.inventory:
@@ -3430,18 +3707,20 @@ class MatchRoom:
         weapon_did: int,
         hit_part: int,
         *,
-        notify_peer: PeerTransport | None = None,
+        client_hit: bool = False,
     ) -> None:
         if not target.alive or self.ended:
             return
         if attacker is not None and attacker is not target and attacker.team_id == target.team_id:
             return
-        dmg_val = self._absorb_with_armor(target, int(dmg_val), hit_part, notify_peer is not None)
+        dmg_val = self._absorb_with_armor(target, int(dmg_val), hit_part, client_hit)
         dealt = min(target.hp, dmg_val)
         target.hp -= dealt
         if attacker is not None and attacker is not target:
             attacker.damage_dealt += dealt
             attacker.headshots += hit_part == HIT_HEAD
+            attacker.tally.add(tally.DAMAGE, dealt)
+            attacker.tally.add(tally.DAMAGE_WEAPON, dealt, WEAPON_TYPES.get(weapon_did, weapon_did))
 
         attacker_pid = attacker.player_id if attacker else 0
         td = BinWriter()
@@ -3450,10 +3729,12 @@ class MatchRoom:
         td.u16(min(65535, dmg_val))
         td.i32(weapon_did)
         td.i32(0)
-        for peer in {id(q): q for q in (notify_peer, self.peers.get(target.user_id)) if q is not None}.values():
-            peer.send_msg(RUDP_TAKE_DAMAGE, td.bytes())
-        if notify_peer is not None:
-            self._show_damage(notify_peer, attacker_pid, target.player_id, dmg_val, hit_part, weapon_did)
+        victim_peer = self.peers.get(target.user_id)
+        if victim_peer is not None:
+            victim_peer.send_msg(RUDP_TAKE_DAMAGE, td.bytes())
+        attacker_peer = self.peers.get(attacker.user_id) if attacker is not None and attacker is not target else None
+        if attacker_peer is not None and not client_hit:
+            self._show_damage(attacker_peer, attacker_pid, target.player_id, dmg_val, hit_part, weapon_did)
         self.sync_hp(target)
         bot_ai.notice_damage(self, target, attacker, dealt)
         if target.hp > 0:
@@ -3515,6 +3796,7 @@ class MatchRoom:
         if killer is not None and killer is not target and killer.team_id != target.team_id:
             killer.kills += 1
             killer.headshot_kills += hit_part == HIT_HEAD
+            self._tally_kill(killer, target, weapon_did, hit_part)
             self._sync_vars(killer.rep_id, (REP_UINT8, PRI_KILL_COUNT, min(255, killer.kills)))
 
         ground_y = self.terrain.ground(target.pos[0], target.pos[2])
@@ -3522,6 +3804,7 @@ class MatchRoom:
         box_pos = (target.pos[0], box_y, target.pos[2])
         cid = 0 if self.spec["is_speed"] else self._alloc_container()
         observe = self._pick_observed(target, killer)
+        self.observing[target.user_id] = observe.player_id if observe else 0
         dw = BinWriter()
         dw.u32(target.player_id)
         dw.u32(killer.player_id if killer else 0)
@@ -3537,6 +3820,31 @@ class MatchRoom:
             self._drop_dead_box(target, cid, box_pos)
         self._broadcast_rudp(RUDP_VAR_SYNC_GRI_DATA, encode_gri_sync([(REP_UINT8, 0, self.alive_count())]))
         self._after_elimination(target)
+
+    def _tally_kill(self, killer: Participant, target: Participant, weapon_did: int, hit_part: int) -> None:
+        kind = WEAPON_TYPES.get(weapon_did, weapon_did)
+        count = killer.tally.add
+        self.kill_order += 1
+        count(tally.KILL)
+        count(tally.KILL_ORDER, 1, self.kill_order)
+        count(tally.KILL_POSE, 1, killer.physx_pose)
+        if self.blast_cause:
+            count(self.blast_cause)
+        else:
+            count(tally.KILL_WEAPON, 1, kind)
+        if weapon_did in FRAG_GRENADES:
+            count(tally.GRENADE)
+        if hit_part == HIT_HEAD:
+            count(tally.KILL_HEADSHOT)
+            count(tally.KILL_WEAPON_HEAD, 1, kind)
+        if killer.vehicle_id:
+            count(tally.KILL_CAR)
+            count(tally.KILL_VEHICLE, 1, killer.vehicle_data_id)
+        if target.physx_state == PHYSX_SWIMMING:
+            count(tally.KILL_SWIMMING)
+        camouflage = killer.equipped(SLOT_CAMOUFLAGE)
+        if camouflage:
+            count(tally.KILL_CAMOUFLAGE, 1, camouflage)
 
     def _on_upper_floor(self, p: Participant, ground_y: float) -> bool:
         return not p.is_bot and p.physx_state == PHYSX_WALKING and p.pos[1] > ground_y + 1.5
@@ -3565,12 +3873,10 @@ class MatchRoom:
         self._announce_container(items)
 
     def _pick_observed(self, viewer: Participant, killer: Participant | None) -> Participant | None:
-        mates = [p for p in self.teammates(viewer) if p.alive]
-        if mates:
-            return next((p for p in mates if not p.is_bot), mates[0])
-        if killer is not None and killer.alive and killer is not viewer:
+        pool = self._observable(viewer)
+        if killer in pool:
             return killer
-        return next((p for p in self.players.values() if p.alive and p is not viewer), None)
+        return min(pool, key=lambda p: p.is_bot, default=None)
 
     def _after_elimination(self, target: Participant) -> None:
         mates = [p for p in self.teammates(target) if p.alive]
@@ -3584,6 +3890,10 @@ class MatchRoom:
                 p.final_rank = p.final_rank or len(alive_teams) + 1
         if len(alive_teams) <= 1:
             self._finish_match()
+        elif target.team_id not in alive_teams:
+            for p in [target, *self.teammates(target)]:
+                if not p.is_bot and p.joined:
+                    self._settle(p)
 
     def _stop_firing(self, p: Participant) -> None:
         if p.firing:
@@ -3621,12 +3931,16 @@ class MatchRoom:
         if self.room_type == ROOM_BATTLE and self.battle_clock_active:
             for aid, _ in self.humans:
                 p = self.players.get(self.aid_to_pid.get(aid, 0))
-                if p is None or p.settled:
+                peer = self.peers.get(aid)
+                if p is None or (p.settled and peer is None):
                     continue
-                peer = self.peers.get(p.user_id)
                 silent = now - (peer.last_recv_at if peer else self.battle_started_at)
                 if silent > PEER_TIMEOUT_S:
                     self._quit_player(p)
+            for aid in self.spectators:
+                peer = self.peers.get(aid)
+                if peer is not None and now - peer.last_recv_at > PEER_TIMEOUT_S:
+                    self._quit_spectator(aid)
         return not self.ended
 
     def close(self) -> None:
@@ -3695,7 +4009,7 @@ class MatchRoom:
     def _sync_server_time(self, elapsed: float) -> None:
         if elapsed < self.next_time_sync_t:
             return
-        self.next_time_sync_t = elapsed + (1.0 if elapsed < 10.0 else 3.0)
+        self.next_time_sync_t = CLOCK_SETTLE_S if elapsed < CLOCK_SETTLE_S else math.inf
         tick = self.tick_50hz()
         for peer in self.peers.values():
             peer.send_server_time(tick)
@@ -3717,15 +4031,18 @@ class MatchRoom:
             lambda: self._step_icewalls(now),
             lambda: self._step_energy(),
             lambda: bot_ai.step_battle_bots(self, dt),
+            lambda: self._step_fire_stops(),
             lambda: self._step_safe_zone(dt),
             lambda: self._step_events(dt),
             lambda: self._step_zombies(dt),
+            lambda: self._step_pets(dt),
         ]
         for step in steps:
             step()
             if self.ended:
                 return
         self._step_loot_streams()
+        self._step_spectator_items()
         self._broadcast_player_states()
         self._broadcast_vehicle_states()
 
@@ -3745,7 +4062,7 @@ class MatchRoom:
             if not queue or peer is None:
                 continue
             if resort:
-                self._sort_loot_queue(self.players[self.aid_to_pid[aid]])
+                self._sort_loot_queue(aid)
             self._stream_loot(aid, peer, 5)
 
     def _step_energy(self) -> None:
@@ -3800,6 +4117,7 @@ class MatchRoom:
         p.rescuer_pid = 0
         p.hp = REVIVE_HP
         p.physx_pose = POSE_STANDING
+        rescuer.tally.add(tally.REVIVAL)
         rw = BinWriter()
         rw.u32(p.player_id)
         rw.u32(rescuer.player_id)
@@ -4108,6 +4426,7 @@ class MatchRoom:
         vw.i32(weapon_did)
         vw.u32(0)
         self._broadcast_rudp(RUDP_VEHICLE_DEAD, vw.bytes())
+        self.blast_cause = tally.KILL_VEHICLE_EXPLODE
         for rider in riders:
             self._leave_vehicle(rider)
             if self.spec["is_speed"]:
@@ -4115,7 +4434,8 @@ class MatchRoom:
             else:
                 self._apply_damage(attacker, rider, 150, weapon_did, HIT_NONE)
             if self.ended:
-                return
+                break
+        self.blast_cause = 0
 
     def pick_up(self, p: Participant, it: PickupItem) -> bool:
         if self.pickups.pop(it.unique_id) is None:
@@ -4124,6 +4444,11 @@ class MatchRoom:
             RUDP_DEL_PICKUP,
             encode_del_pickup(it.unique_id, it.data_id, it.count, it.container_obj_id, it.container_type),
         )
+        if it.container_type == CONTAINER_AIRDROP and (p.player_id, it.container_obj_id) not in self.looted_airdrops:
+            self.looted_airdrops.add((p.player_id, it.container_obj_id))
+            p.tally.add(tally.AIRDROP)
+            if self.airdrop_callers.get(it.container_obj_id) == p.player_id:
+                p.tally.add(tally.CAREPACKAGE)
         return True
 
     def bot_collect(self, bot: Participant, it: PickupItem, slot: int | None) -> None:
@@ -4142,16 +4467,18 @@ class MatchRoom:
             return
         self._stack_item(bot, it)
 
-    def _stack_item(self, p: Participant, it: PickupItem) -> None:
+    def _stack_item(self, p: Participant, it: PickupItem) -> int:
         if it.data_id < 300 or it.data_id in STACKABLE:
             for uid, (did, cnt, rtv) in p.inventory.items():
                 if did == it.data_id and did not in WEAPON_META:
                     p.inventory[uid] = (did, cnt + it.count, rtv)
-                    return
+                    return uid
         p.inventory[it.unique_id] = (it.data_id, it.count, it.runtime_value)
+        return it.unique_id
 
     def _eat_mushroom(self, p: Participant, data_id: int) -> None:
         p.ep = min(p.max_ep, p.ep + MUSHROOM_ENERGY[data_id])
+        p.tally.add(tally.ITEM_COLLECT, 1, data_id)
         self._sync_vars(p.rep_id, (REP_UINT8, PRI_CUR_EP, min(255, p.ep)))
 
     def heal(self, p: Participant, amount: int) -> None:
@@ -4182,14 +4509,30 @@ class MatchRoom:
             self._broadcast_try_use(bot, data_id, self.tick_50hz())
         else:
             self._broadcast_cancel_use(bot, data_id)
+        if data_id in HEAL_AMOUNTS:
+            state = ACTION_START if starting else ACTION_END
+            self._broadcast_action(bot, state, ACTION_USE_MEDKIT, HEAL_PREPARE_MS.get(data_id, 0) if starting else 0)
 
     def broadcast_bot_fire(self, bot: Participant, firing: bool) -> None:
         if firing:
+            self._end_bot_fire(bot.player_id)
             fire = self._write_fire(bot.player_id, 1)
             self._broadcast_rudp_near(RUDP_START_FIRE, fire, bot.pos[0], bot.pos[2], FIRE_AUDIBLE_RANGE)
         else:
-            clip = bot.inventory.get(bot.item_on_hand, (0, 0, 0))[2]
-            self._broadcast_rudp(RUDP_STOP_FIRE, self._write_stop_fire(bot.player_id, min(255, clip)))
+            stats = self.cfg.weapon_stats.get(bot.inventory.get(bot.item_on_hand, (0, 0, 0))[0])
+            tail = max(0.1, stats.interval * 0.5) if stats else 0.1
+            self.fire_stops[bot.player_id] = self.elapsed + tail
+
+    def _step_fire_stops(self) -> None:
+        for pid in [pid for pid, due in self.fire_stops.items() if self.elapsed >= due]:
+            self._end_bot_fire(pid)
+
+    def _end_bot_fire(self, player_id: int) -> None:
+        if self.fire_stops.pop(player_id, None) is None:
+            return
+        bot = self.players[player_id]
+        clip = bot.inventory.get(bot.item_on_hand, (0, 0, 0))[2]
+        self._broadcast_rudp(RUDP_STOP_FIRE, self._write_stop_fire(player_id, min(255, clip)))
 
     def bot_swing(self, bot: Participant) -> None:
         self.broadcast_bot_fire(bot, True)
@@ -4325,6 +4668,55 @@ class MatchRoom:
         if states:
             self._broadcast_rudp(UDP_AI_STATE_SYNC, encode_ai_states(states[:30], self.tick_50hz()), reliable=False)
 
+    def _spawn_pets(self) -> None:
+        for p in self.players.values():
+            pet = p.profile.get("pet")
+            if pet:
+                self.pets[p.player_id] = companions.Companion(
+                    p.rep_id, int(pet["id"]), p.player_id, str(pet["name"]), int(pet["level"]), list(p.pos)
+                )
+
+    def _step_pets(self, dt: float) -> None:
+        now = self.elapsed
+        for player_id, pet in list(self.pets.items()):
+            owner = self.players.get(player_id)
+            if owner is None or not owner.alive:
+                del self.pets[player_id]
+                self._broadcast_rudp(RUDP_PET_DELETE, struct.pack("<II", pet.pet_id, player_id))
+            elif owner.physx_state in (PHYSX_PARACHUTING, PHYSX_SKYDIVING):
+                pet.hide(owner.pos, companions.PARACHUTE)
+            elif owner.vehicle_id or owner.physx_state != PHYSX_WALKING:
+                pet.hide(owner.pos, companions.INVISIBLE)
+            else:
+                pet.follow(owner.pos, now, dt)
+        if self.pets and now >= self.next_pet_sync_t:
+            self.next_pet_sync_t = now + companions.SYNC_INTERVAL_S
+            for aid, peer in list(self.peers.items()):
+                viewer = self.players.get(self.aid_to_pid.get(aid, 0))
+                if viewer is not None:
+                    self._send_pets(peer, viewer.pos)
+
+    def _send_pets(self, peer: PeerTransport, center: list[float]) -> None:
+        near = [pet for pet in self.pets.values() if math.hypot(pet.pos[0] - center[0], pet.pos[2] - center[2]) <= PET_SYNC_RANGE]
+        if not near:
+            return
+        near.sort(key=lambda pet: math.dist(pet.pos, center))
+        w = BinWriter()
+        w.u32(self.tick_50hz())
+        w.i32(len(near[:MAX_SYNCED_PETS]))
+        for pet in near[:MAX_SYNCED_PETS]:
+            w.u8(pet.pet_id)
+            w.u8(pet.action)
+            w.u8(0)
+            w.vec3_pos(*pet.pos)
+            w.vec3(pet.forward[0], 0.0, pet.forward[1])
+        peer.send_msg(UDP_PET_STATE_SYNC, w.bytes(), reliable=False)
+
+    def _on_pet_action(self, peer: PeerTransport, human: Participant, r: BinReader) -> None:
+        pet, action = self.pets.get(human.player_id), r.u8()
+        if pet is not None and action >= companions.CUTE:
+            pet.perform(action, self.elapsed)
+
     def _step_zombie(self, z: ZombieEntity, target: Participant, dt: float) -> None:
         dx, dz = target.pos[0] - z.pos[0], target.pos[2] - z.pos[2]
         dist = math.hypot(dx, dz)
@@ -4410,7 +4802,8 @@ class MatchRoom:
             if spot is not None:
                 ground = (spot[0], self.terrain.ground(*spot), spot[1])
                 release_at = self.elapsed + AIRDROP_FLIGHT_S * 0.5
-                self.airdrops[self.next_airdrop_id] = {"pos": ground, "release_at": release_at}
+                self.airdrops[self.next_airdrop_id] = {"pos": ground, "release_at": release_at, "caller": self.airdrop_caller}
+                self.airdrop_caller = 0
                 self.next_airdrop_id += 1
                 sw = BinWriter()
                 sw.vec3_pos(*ground)
@@ -4424,7 +4817,7 @@ class MatchRoom:
                 continue
             if height <= 0.0:
                 del self.airdrops[ad_id]
-                self._drop_container(CONTAINER_AIRDROP, drop["pos"], self.cfg.loot.airdrop())
+                self.airdrop_callers[self._drop_container(CONTAINER_AIRDROP, drop["pos"], self.cfg.loot.airdrop())] = drop["caller"]
             falling.append((ad_id, drop["pos"], max(0.0, height)))
         if falling:
             w = BinWriter()
@@ -4519,6 +4912,16 @@ class MatchRoom:
         for v in moved:
             v.moved = False
 
+    def _send_spectator_ranks(self) -> None:
+        w = BinWriter()
+        w.i32(len(self.players))
+        for p in self.players.values():
+            w.u32(p.player_id)
+            w.i32(p.final_rank)
+        for aid, peer in self.peers.items():
+            if aid in self.spectators:
+                peer.send_msg(RUDP_PLAYER_RANK, w.bytes())
+
     def _finish_match(self) -> None:
         if self.ended:
             return
@@ -4532,6 +4935,7 @@ class MatchRoom:
         for p in self.players.values():
             if p.team_id in winners:
                 p.final_rank = 1
+        self._send_spectator_ranks()
         self._broadcast_rudp(RUDP_MATCH_END, b"")
         for aid, _ in self.humans:
             p = self.players.get(self.aid_to_pid.get(aid, 0))
@@ -4548,8 +4952,10 @@ class BattleServer:
         port: int = 18790,
         config_path: Path | None = None,
         *,
-        on_match_result: Callable[[int, dict, bytes], None] | None = None,
+        on_match_result: Callable[[int, dict], dict] | None = None,
+        on_match_report: Callable[[int, int, bytes], None] | None = None,
         on_push_tcp: Callable[[int, int, int, bytes], None] | None = None,
+        on_custom_closed: Callable[[int], None] | None = None,
     ) -> None:
         self.host = host
         self.port = port
@@ -4557,7 +4963,9 @@ class BattleServer:
             config_path = Path(__file__).resolve().parent / "assets" / "battle-scenes.json"
         self.cfg = BattleConfig(config_path)
         self.on_match_result = on_match_result
+        self.on_match_report = on_match_report
         self.on_push_tcp = on_push_tcp
+        self.on_custom_closed = on_custom_closed
 
         self.sock: socket.socket | None = None
         self._stop_event = threading.Event()
@@ -4649,14 +5057,14 @@ class BattleServer:
         match_mode: int = 1,
         group_mode: int = 0,
         server_addr: str = "10.0.2.2:18790",
+        custom: CustomMatch | None = None,
     ) -> dict:
         with self._lock:
             self._next_match_id += 2
             waiting_id = self._next_match_id
             battle_id = self._next_match_id + 1
-            flat_members = [pair for t in teams for pair in t]
-            lead_aid, lead_prof = flat_members[0]
-            gid = int(group_id or lead_aid)
+            flat_members = [pair for t in teams for pair in t] + (custom.spectators if custom else [])
+            gid = int(group_id or flat_members[0][0])
 
             waiting = MatchRoom(
                 server=self,
@@ -4668,10 +5076,8 @@ class BattleServer:
                 game_mode=game_mode,
                 match_mode=match_mode,
                 group_mode=group_mode,
-                human_account_id=lead_aid,
-                human_profile=lead_prof,
-                humans=flat_members,
                 teams=teams,
+                custom=custom,
             )
             self.waiting_rooms[waiting_id] = waiting
             ntf_bytes = build_matchmaking_suss_ntf(
@@ -4703,7 +5109,7 @@ class BattleServer:
         with self._lock:
             info = self.account_active.pop(account_id, None)
             room = info.get("room") if info else None
-            if room is None or any(int(aid) in self.account_active for aid, _ in room.humans if int(aid) != account_id):
+            if room is None or any(aid in self.account_active for aid in room.accounts() if aid != account_id):
                 return
             room.ended = True
             self.release_room(room)
@@ -4731,16 +5137,14 @@ class BattleServer:
             game_mode=waiting.game_mode,
             match_mode=waiting.match_mode,
             group_mode=waiting.group_mode,
-            human_account_id=waiting.human_account_id,
-            human_profile=waiting.human_profile,
             bots=bots,
-            humans=waiting.humans,
             teams=waiting.teams,
+            custom=waiting.custom,
         )
         with self._lock:
             self.battle_rooms[battle.battle_id] = battle
-            for h_aid, _ in waiting.humans:
-                info = self.account_active.get(int(h_aid))
+            for h_aid in waiting.accounts():
+                info = self.account_active.get(h_aid)
                 if info:
                     info["room"] = battle
                     info["ntf_bytes"] = build_matchmaking_suss_ntf(
@@ -4779,6 +5183,15 @@ class BattleServer:
                 del self.addr_room[addr]
             for aid in [a for a, info in self.account_active.items() if info.get("room") is room]:
                 del self.account_active[aid]
+            moved_on = room.room_type == ROOM_WAITING and room.battle_id in self.battle_rooms
+        if room.custom is not None and not moved_on and self.on_custom_closed is not None:
+            self.on_custom_closed(room.custom.lobby_room_id)
+
+    def forget_account(self, room: MatchRoom, account_id: int) -> None:
+        with self._lock:
+            info = self.account_active.get(account_id)
+            if info and info.get("room") is room:
+                del self.account_active[account_id]
 
     def finalize_match(self, room: MatchRoom, human: Participant, *, rank: int, survival_time: int) -> None:
         player_count = len(room.players)
@@ -4810,6 +5223,10 @@ class BattleServer:
             "clothes": list(human.profile.get("clothes", [])),
             "clan_name": str(human.profile.get("clan_name", "")),
             "nickname": human.nickname,
+            "team_size": len([p for p in room.players.values() if p.team_id == human.team_id]),
+            "teammates": [p.user_id for p in room.players.values() if p.team_id == human.team_id and p is not human],
+            "custom": room.custom is not None,
+            "tally": human.tally,
         }
 
         def _build_res_with_prog(prog: dict) -> bytes:
@@ -4834,21 +5251,23 @@ class BattleServer:
                 banner_id=stats_summary["banner_id"],
                 head_pic=stats_summary["head_pic"],
                 clothes=stats_summary["clothes"],
+                income=prog.get("income", b""),
+                elite_pass=tuple(int(human.profile.get(name, 0)) for name in ("has_elite_pass", "ep_badge_id", "ep_badge_cnt", "ep_gold_bonus")),
+                teammates=[
+                    {
+                        "account_id": mate.user_id, "nickname": mate.nickname, "kills": mate.kills,
+                        **{key: mate.profile[key] for key in ("avatar_id", "banner_id", "head_pic", "clan_name", "level") if key in mate.profile},
+                        "rank": mate.profile.get("season_rank", 1),
+                    }
+                    for mate in room.players.values() if mate.team_id == human.team_id and mate is not human
+                ],
                 clan_name=stats_summary["clan_name"],
                 nickname=human.nickname,
                 level_before=int(prog.get("level_before", 10)),
                 level_after=int(prog.get("level_after", 10)),
-                exp_before=int(prog.get("exp_before", 0)),
-                exp_after=int(prog.get("exp_after", exp_gain)),
-                exp_gain=exp_gain,
-                coins_before=int(prog.get("coins_before", 0)),
-                coins_after=int(prog.get("coins_after", coins_gain)),
-                coins_gain=coins_gain,
-                rank_before=int(prog.get("rank_before", 1)),
                 rank_after=int(prog.get("rank_after", 1)),
                 rp_before=int(prog.get("rp_before", 1000)),
                 rp_after=int(prog.get("rp_after", 1000 + rp_delta)),
-                rp_delta=rp_delta,
             )
 
         res_bytes = b""
@@ -4862,16 +5281,15 @@ class BattleServer:
         if not res_bytes:
             res_bytes = _build_res_with_prog({})
 
+        if self.on_match_report is not None:
+            self.on_match_report(human.user_id, room.battle_id, res_bytes)
         if self.on_push_tcp is not None:
             try:
                 self.on_push_tcp(human.user_id, 4, 1, res_bytes)
             except Exception:
                 logging.exception("Failed pushing MATCHSTATS_NTF over TCP")
 
-        with self._lock:
-            info = self.account_active.get(human.user_id)
-            if info and info.get("room") is room:
-                del self.account_active[human.user_id]
+        self.forget_account(room, human.user_id)
 
     def _route_packet(self, addr: tuple[str, int], pkt: UDPPacket) -> MatchRoom | None:
         with self._lock:

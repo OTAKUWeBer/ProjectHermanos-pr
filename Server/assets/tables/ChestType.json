@@ -1,0 +1,5 @@
+{"columns": ["chest_id", "chest_sub_id", "type", "lucky_inherit_switch", "chest_type", "open_priority_switch", "color_id", "priority", "start_time", "end_time", "chest_name", "jackpot", "first_reward_switch", "first_reward_min", "first_reward_max", "second_level_count", "third_level_count", "extra_reward_switch", "extra_reward_reset_day", "Rare_item_min", "Rare_item_max", "chest_model_id", "show_model_male", "show_model_female", "chest_model_id2", "chest_model_id3", "drop_probability_switch", "chest_activity", "forge_tab_id"], "rows": [
+[4,4,1,1,1,0,1,100,"2018-08-13 00:00:00","2019-10-26 23:59:59","TXT_CHEST_NAME_GEM",8,1,1,3,40,90,1,1,"",150,700000069,102000008,101000008,908000002,906000008,1,"",""],
+[5,4,0,0,1,1,2,50,"2018-08-13 00:00:00","2019-10-26 23:59:59","TXT_CHEST_NAME_GOLD",10,0,"","",40,90,"",1,"",300,700000069,102000008,101000008,"",904000005,1,"",""],
+[6,4,1,1,1,0,3,1,"2018-09-05 06:11:59","2019-10-26 23:59:59","TXT_OB11_ZJS_CHEST_NAME_HALLOWEEN",11,0,"","",40,90,1,1,20,200,710000118,102000008,101000008,710000119,"",1,1,1]
+]}

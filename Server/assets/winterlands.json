@@ -1,0 +1,17 @@
+{
+  "title": "Winterlands",
+  "description": "Candy collections can be used in the exchange store.",
+  "groups": [
+    {"id": 101, "tab": 1, "image": "winterlands_banner.jpg", "lobby_image": "winterlands_lobby.jpg"},
+    {"id": 201, "tab": 2, "image": "candy_banner.jpg", "lobby_image": "candy_lobby.jpg"}
+  ],
+  "activities": [
+    {"id": 1001, "group": 101, "title": "Play 1 match", "daily": true, "condition": 14, "details": [], "target": 1, "awards": [[1, 801000039, 5]]},
+    {"id": 1002, "group": 101, "title": "Play 3 matches", "daily": true, "condition": 14, "details": [], "target": 3, "awards": [[1, 801000040, 5]]},
+    {"id": 1003, "group": 101, "title": "Defeat 5 enemies", "daily": true, "condition": 3, "details": [], "target": 5, "awards": [[1, 801000038, 5]]},
+    {"id": 1004, "group": 101, "title": "Finish in the top 10", "daily": true, "condition": 17, "details": [10], "target": 1, "awards": [[1, 801000036, 5]]},
+    {"id": 2001, "group": 201, "title": "Play 10 matches", "daily": false, "condition": 14, "details": [], "target": 10, "awards": [[1, 400000215, 1]]},
+    {"id": 2002, "group": 201, "title": "Defeat 25 enemies", "daily": false, "condition": 3, "details": [], "target": 25, "awards": [[1, 400000217, 1]]},
+    {"id": 2003, "group": 201, "title": "Win 1 match", "daily": false, "condition": 16, "details": [], "target": 1, "awards": [[1, 400000216, 1]]}
+  ]
+}

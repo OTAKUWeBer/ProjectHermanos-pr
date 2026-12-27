@@ -10,10 +10,10 @@ CELL = 16.0
 GROUND_FLOOR, UPPER_FLOOR, ROOF, YARD = range(4)
 
 ASSAULT_COMMON = (2, 6, 11, 12, 24, 28)
-SMG_COMMON = (7, 8, 13, 15, 32)
+SMG_COMMON = (7, 8, 15, 32)
 SHOTGUNS = (5, 20, 29)
 PISTOLS = (3, 9, 10, 25)
-MARKSMAN = (18, 21, 26)
+MARKSMAN = (13, 18, 21, 26)
 MELEE = (16, 17, 27)
 HEAVY = (19, 30)
 SPECIAL = (4, 14, 22, 23, 31, 93)
@@ -96,13 +96,13 @@ class LootGenerator:
 
     def weapon(self, quality: float) -> list[tuple[int, int]]:
         roll = random.random() + quality * 0.5
-        if roll > 1.02:
+        if roll > 1.05:
             pool = HEAVY + SPECIAL
-        elif roll > 0.86:
+        elif roll > 0.92:
             pool = MARKSMAN + HEAVY
-        elif roll > 0.46:
+        elif roll > 0.62:
             pool = ASSAULT_COMMON
-        elif roll > 0.22:
+        elif roll > 0.28:
             pool = SMG_COMMON
         elif roll > 0.12:
             pool = SHOTGUNS
@@ -127,7 +127,7 @@ class LootGenerator:
         if category == "weapon":
             return self.weapon(quality)
         if category == "ammo":
-            did = random.choices((201, 205, 202, 204, 203, 206, 207), (34, 26, 12, 12, 10, 3, 3))[0]
+            did = random.choices((201, 205, 202, 204, 203, 206, 207), (30, 30, 12, 12, 10, 3, 3))[0]
             return self.ammo(did, random.randint(1, 3))
         tier = self._tier(quality)
         if category == "armor":

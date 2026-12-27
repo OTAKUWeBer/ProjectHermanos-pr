@@ -1,0 +1,6 @@
+{"columns": ["Level", "LevelIcon", "MinHonor", "ExpBuffFactor", "GoldBuffFactor", "SizeImproved", "GoldLimitImproved"], "rows": [
+[1,"UI_icon_Guild_Lv1",0,20,0,0,0],
+[2,"UI_icon_Guild_Lv2",10000,40,20,5,20],
+[3,"UI_icon_Guild_Lv3",50000,60,40,5,30],
+[4,"UI_icon_Guild_Lv4",150000,80,60,5,50]
+]}

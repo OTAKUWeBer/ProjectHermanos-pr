@@ -1,0 +1,5 @@
+{"columns": ["EPID", "StartTime", "EndTime", "PreOrderIcon", "ExtraAwardType1", "ExtraAwardId1", "ExtraAwardNum1"], "rows": [
+[6,"2018-10-30 00:00:00","2018-10-31 23:59:59","UI_EPFP_cube",1,904000024,1],
+[7,"2018-11-28 00:00:00","2018-11-30 23:59:59","UI_EPFP_cube",1,904000038,1],
+[8,"2018-12-29 00:00:00","2018-12-31 23:59:59","UI_EPFP_cube",1,906000032,1]
+]}
