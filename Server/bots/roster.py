@@ -55,7 +55,6 @@ def build_bot_roster(
         pos = [float(spawn[0]) + random.uniform(-3.0, 3.0), float(spawn[1]), float(spawn[2]) + random.uniform(-3.0, 3.0)]
         profile = _build_profile(cosmetic_pools, rank_ids, female=idx % 2 == 1)
         fist_uid = alloc_uid()
-        pet_data_id = profile.pop("pet_data_id")
         roster.append(
             participant_cls(
                 user_id=2_000_000 + short_id,
@@ -75,8 +74,6 @@ def build_bot_roster(
                 target_pos=tuple(pos),
                 next_ai_action_t=random.uniform(0.6, 3.5),
                 next_emote_t=random.uniform(5.0, 18.0),
-                pet_id=5000 + short_id if pet_data_id else 0,
-                pet_data_id=pet_data_id,
             )
         )
     return roster

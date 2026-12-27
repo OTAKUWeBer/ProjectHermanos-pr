@@ -1,0 +1,11 @@
+{"columns": ["ItemID", "Type", "IsSold", "PageID", "PlayCardID", "PlayCardMarkIcon"], "rows": [
+[500000001,1,"FALSE","","",""],
+[500000002,1,"FALSE","","",""],
+[500000003,1,"FALSE","","",""],
+[500000004,1,"TRUE","",500000014,"Icon_PlayCard_unlimited"],
+[500000005,2,"TRUE",0,500000015,"Icon_PlayCard_unlimited"],
+[500000006,2,"TRUE",2,500000016,"Icon_PlayCard_unlimited"],
+[500000007,2,"TRUE",4,500000017,"Icon_PlayCard_unlimited"],
+[500000008,2,"TRUE",7,500000018,"Icon_PlayCard_unlimited"],
+[500000009,2,"TRUE",9,"",""]
+]}

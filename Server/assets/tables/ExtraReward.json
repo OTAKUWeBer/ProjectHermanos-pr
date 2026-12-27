@@ -1,0 +1,4 @@
+{"columns": ["chest_id", "conditions", "conditions_num1", "reward_item1", "reward_num1", "conditions_num2", "reward_item2", "reward_num2", "conditions_num3", "reward_item3", "reward_num3", "conditions_num4", "reward_item4", "reward_num4", "conditions_num5", "reward_item5", "reward_num5"], "rows": [
+[1,1,5,301020002,1,15,301020004,1,35,301020005,1,65,"301020002;301020004","1;1",125,"301020002;301020004;301020005","1;1;1"],
+[2,1,5,301020004,1,15,301020005,1,35,301020006,1,65,"301020004;301020005","1;1",125,"301020004;301020005;301020006","1;1;1"]
+]}

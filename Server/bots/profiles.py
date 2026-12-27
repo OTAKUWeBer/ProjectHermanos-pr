@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 import random
 
+from lobby import tables
+
 
 @dataclass(frozen=True)
 class Difficulty:
@@ -117,9 +119,11 @@ def pick_bot_cosmetics(pools: dict, difficulty: str, is_female: bool) -> dict:
         if spool:
             slots.append(int(random.choice(spool)))
 
-    pet_pool = pools.get("pets", [])
     pet_chance = {"rookie": 0.0, "normal": 0.15, "veteran": 0.35, "pro": 0.60}.get(difficulty, 0.2)
-    pet_did = int(random.choice(pet_pool)) if (pet_pool and random.random() < pet_chance) else 0
+    pet = None
+    if random.random() < pet_chance:
+        kind = random.choice(tables.rows("Pet"))
+        pet = {"id": kind["ID"], "name": kind["Name"], "level": random.randint(1, 10)}
 
     emotes = [int(e) for e in pools.get("emotes", [])] or [909000001, 909000002, 909000003, 909000004]
     has_ep = difficulty == "pro" or (difficulty == "veteran" and random.random() < 0.45)
@@ -130,7 +134,7 @@ def pick_bot_cosmetics(pools: dict, difficulty: str, is_female: bool) -> dict:
         "shows": shows,
         "skills": skills,
         "slots": slots,
-        "pet_data_id": pet_did,
+        "pet": pet,
         "emotes": emotes,
         "has_elite_pass": has_ep,
         "ep_badge_cnt": ep_cnt,

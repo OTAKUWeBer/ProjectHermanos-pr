@@ -1,0 +1,7 @@
+{
+  "daily_coin_limit": 10000,
+  "daily_exp_bonus": 100,
+  "daily_coin_bonus": 50,
+  "daily_coin_survival_s": 600,
+  "rank_tokens": {"item_id": 800000303, "daily_limit": 60, "by_rank": [[1, 10], [3, 7], [10, 5], [25, 3], [50, 1]]}
+}

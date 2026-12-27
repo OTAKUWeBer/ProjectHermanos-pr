@@ -1,0 +1,22 @@
+{
+  "tournament": {
+    "start_week_day": 6,
+    "end_week_day": 7,
+    "start_time": "00:00:00",
+    "end_time": "23:59:59",
+    "stages": [
+      {"min_race_point": 100, "race_point_cost": 30, "reward_honor": 100, "all_member_award": [2, 0, 500], "unlock_award": [1, 802000000, 1]},
+      {"min_race_point": 300, "race_point_cost": 60, "reward_honor": 200, "all_member_award": [1, 802000000, 2], "unlock_award": [1, 1102000001, 1]},
+      {"min_race_point": 500, "race_point_cost": 100, "reward_honor": 400, "all_member_award": [1, 802000001, 1], "unlock_award": [1, 802000001, 2]}
+    ]
+  },
+  "sign_in": [
+    {"weekday": 1, "award": [2, 0, 100]},
+    {"weekday": 2, "award": [2, 0, 150]},
+    {"weekday": 3, "award": [1, 1102000001, 1]},
+    {"weekday": 4, "award": [2, 0, 200]},
+    {"weekday": 5, "award": [2, 0, 250]},
+    {"weekday": 6, "award": [1, 802000000, 1]},
+    {"weekday": 7, "award": [1, 802000001, 1]}
+  ]
+}

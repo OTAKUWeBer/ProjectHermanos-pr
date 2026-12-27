@@ -28,7 +28,7 @@ Verify all changes locally before opening a pull request:
 
 1. Syntax-check modified Python files:
    ```bash
-   python -m py_compile Server/Server.py Server/battle.py Server/bot.py Server/bots/*.py Patcher/patch.py Decryptor/decrypt_obb.py
+   python -m py_compile Server/Server.py Server/battle.py Server/bot.py Server/bots/*.py Server/lobby/*.py Patcher/*.py Decryptor/decrypt_obb.py
    ```
 2. Run the server (`python Server/Server.py`) and test your changes end-to-end in-game (login, lobby, matchmaking, and battle) to confirm no regressions or tracebacks appear in server logs.
 3. Keep pull requests focused and include a short summary of what was changed and how it was verified.

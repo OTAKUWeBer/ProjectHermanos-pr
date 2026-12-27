@@ -1,0 +1,6 @@
+{"columns": ["FunctionType", "FunctionName", "LevelLimit", "Open"], "rows": [
+["LadderMatch","TXT_LADDER_MATCH",5,true],
+["GameMode_SpeedRoyal","TXT_MODE_SPEEDROYALE_NAME",5,true],
+["GameMap_Azores","TXT_MODE_RUSHHOUR_NAME",5,true],
+["GameMode_FateRoyal","TXT_OB8_XJL_FATEROYALE_NAME",5,true]
+]}
