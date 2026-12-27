@@ -13,6 +13,7 @@ PROTOCOL_ACTIVITY = 10
 CMD_ACTIVITY_UPDATE = 1
 GO_MALL, GO_ACTIVITY, GO_GACHA, GO_ELITE_PASS = 3, 7, 15, 114
 AD_LOBBY_ACTIVITY, AD_LOBBY = 10, 11
+PASS_THEMES = {6: "8bit", 7: "steampunk", 8: "bio"}
 WINTERLANDS = json.loads((codec.ASSET_DIR / "winterlands.json").read_text(encoding="utf-8"))
 ACTIVITIES = {row["id"]: row for row in WINTERLANDS["activities"]}
 GROUPS = {row["id"]: row for row in WINTERLANDS["groups"]}
@@ -144,7 +145,7 @@ class Events:
 
 
 def pass_theme(season: elitepass.Season) -> str:
-    return str(season.event["LobbyIcon"]).rsplit("_", 1)[-1].lower()
+    return PASS_THEMES[season.event_id]
 
 
 def announcements(region: str) -> dict[str, object]:

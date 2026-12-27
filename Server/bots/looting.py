@@ -87,6 +87,8 @@ def _choose_loot(room: MatchRoom, p: Participant, mind: BotMind, radius: float) 
     now = room.elapsed
     best, best_score = 0, 0.35
     for it in room.pickups.near(p.pos[0], p.pos[2], radius):
+        if it.bounty_owner not in (0, p.player_id):
+            continue
         if it.data_id in ATTACHMENTS or mind.skipped_loot.get(it.unique_id, 0.0) > now:
             continue
         if room.brain.claims.get(it.unique_id, p.player_id) != p.player_id:
@@ -162,6 +164,8 @@ def grab_nearby(room: MatchRoom, p: Participant, mind: BotMind, radius: float) -
         return
     mind.next_loot_scan = room.elapsed + 0.8
     for it in room.pickups.near(p.pos[0], p.pos[2], radius):
+        if it.bounty_owner not in (0, p.player_id):
+            continue
         need, slot = appraise(room, p, mind, it.data_id)
         if need > 0.0:
             room.bot_collect(p, it, slot)

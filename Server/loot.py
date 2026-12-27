@@ -192,5 +192,8 @@ class LootGenerator:
         items.append((self._pick(ATTACHMENTS_BY_TIER[2]), 1))
         return items
 
+    def resupply(self) -> list[tuple[int, int]]:
+        return [item for category in ("weapon", "armor", "heal", "gloo") for item in self.roll(category, KIND_QUALITY[ROOF])]
+
     def speed_item(self) -> tuple[int, int]:
         return self._pick(SPEED_ITEMS), 1
