@@ -153,7 +153,7 @@ def _build_arm_login_cave() -> bytes:
     buf += struct.pack("<I", 0xE1A00005)
     buf += struct.pack("<I", 0xE3A02000)
     buf += _arm_b(cur(), 0x1BAC7A8, link=True)
-    buf += struct.pack("<I", 0xE8BD8FF0)
+    buf += struct.pack("<I", 0xE8BD8DF0)
     return bytes(buf)
 
 
