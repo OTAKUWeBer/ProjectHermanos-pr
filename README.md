@@ -75,20 +75,9 @@ The patcher automatically:
 1. Detects your platform (Windows, Linux, macOS, or Android Termux) and selects native `aapt2`/`aapt` when available (required on Termux).
 2. Unpacks the APK using `Patcher/tools/apktool_2.12.1.jar`.
 3. Updates `assets/localConfig.json` (`18788`), `SDKConstants.smali` (`18787`), and `ServerProtocol.smali` (`18787`) to use your host.
-4. Ensures both `x86` and `armeabi-v7a` `libil2cpp.so` include the Project Hermanos login screen patches, the High FPS toggle on every device, and a fully editable custom HUD (minimap, pickup list and gun slots can be moved and resized).
-5. Rebuilds, signs with `Patcher/keys/freefire-local-guest.p12`, and verifies the APK signature.
+4. Rebuilds, signs with `Patcher/keys/freefire-local-guest.p12`, and verifies the APK signature.
 
-Optional flags: `--out`, `--aapt2`, `--java`, `--jarsigner`, `--keystore`, `--alias`, `--skip-binary-patch`, `--keep-temp`, `--verbose`.
-
-### Unlocking graphics on every device
-
-`Patcher/graphics.py` is a separate patcher. It shows the High FPS toggle and the shadow option on every phone and emulator and always uses the top graphics level of the selected quality. It keeps the server address already stored in the APK, so run it on the output of `patch.py`:
-
-```bash
-python Patcher/graphics.py --apk freefire-projecthermanos-YOUR_HOST.apk
-```
-
-Add `--fps-only` to unlock only the High FPS toggle. In the game, High FPS takes effect with the highest quality selected. Slow phones may run worse with everything unlocked.
+Optional flags: `--out`, `--aapt2`, `--java`, `--jarsigner`, `--keystore`, `--alias`, `--keep-temp`, `--verbose`.
 
 ### Patching on Android (Termux)
 
